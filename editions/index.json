@@ -1,5 +1,45 @@
 [
   {
+    "issue_number": 57,
+    "date": "2026-11-29",
+    "title": "Local Model Security, Faster Transformer Training and Editable Desktop Apps",
+    "window": "Asia/Shanghai [previous day 04:00, 2026-11-29 04:00)",
+    "summary": "Local AI model downloads need provenance. A researcher found five malicious Hugging Face repositories offering GGUF files for local models.",
+    "takeaways": [
+      "Local AI model downloads need provenance. A researcher found five malicious Hugging Face repositories offering GGUF files for local models.",
+      "Google explains a way to train transformers faster. Its experiments reached comparable quality in fewer steps, at the cost of more memory traffic.",
+      "AffrescoUI 2.0 makes running desktop apps editable. Developers can preview changes and undo them without restarting the app.",
+      "Patch Xen Orchestra if you run it. Vates confirms active exploitation of a critical login bypass."
+    ],
+    "sections": [
+      "Today in 90 seconds",
+      "Tech & AI",
+      "Open source and developer tools",
+      "Action radar",
+      "Sources worth opening",
+      "Coverage note"
+    ],
+    "tags": [
+      "Security & CVEs",
+      "Agent Systems"
+    ],
+    "lead_image": {
+      "src": "https://storage.googleapis.com/gweb-research2023-media/images/DeepCrossAttention2_NetworkComparison.width-1250.png",
+      "alt": "Google’s diagram shows how each layer can mix several earlier outputs."
+    },
+    "story_count": 6,
+    "source_count": 12,
+    "reading_time_min": 3,
+    "provenance": {
+      "candidates": 3310,
+      "unreviewed": 3299,
+      "revision": "26d4e7b",
+      "verified": true,
+      "coverage_complete": null,
+      "source_gap_count": 0
+    }
+  },
+  {
     "issue_number": 56,
     "date": "2026-11-28",
     "title": "Trainium Video, Claude Desktop Apps and Agent Permissions",
