@@ -28,7 +28,7 @@
       "alt": "Google’s diagram shows how each layer can mix several earlier outputs."
     },
     "story_count": 6,
-    "source_count": 12,
+    "source_count": 11,
     "reading_time_min": 3,
     "provenance": {
       "candidates": 3310,
@@ -68,9 +68,9 @@
       "src": "https://huggingface.co/datasets/huggingface/documentation-images/resolve/main/blog/video-trainium3/parallelism-layout.svg",
       "alt": "Hugging Face split the clip into eight stretches, with four accelerator cores per stretch."
     },
-    "story_count": 10,
-    "source_count": 21,
-    "reading_time_min": 5,
+    "story_count": 9,
+    "source_count": 19,
+    "reading_time_min": 4,
     "provenance": {
       "candidates": 3901,
       "unreviewed": 3891,
