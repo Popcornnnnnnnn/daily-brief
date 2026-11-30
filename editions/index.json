@@ -1,5 +1,47 @@
 [
   {
+    "issue_number": 59,
+    "date": "2026-12-01",
+    "title": "Anthropic’s Training Delay, Searchable Video, and AI Data Centers",
+    "window": "Asia/Shanghai [previous day 04:00, 2026-12-01 04:00)",
+    "summary": "Anthropic pushed back its next major training run by at least six weeks to improve security and model safeguards.",
+    "takeaways": [
+      "Anthropic pushed back its next major training run by at least six weeks to improve security and model safeguards.",
+      "Mistral’s Clipstral searches photos and video clips using text. Ai2’s Olmicro opens five small models and their training checkpoints.",
+      "IBM’s Granite Docling V2 preserves tables and formulas when converting documents. Roc 0.1.0 is the language’s first numbered release.",
+      "NVIDIA and its partners announced plans for more than 200,000 GPUs in Israel through 2030. Microchip plans to separate its data-center chip business."
+    ],
+    "sections": [
+      "Today in 90 seconds",
+      "Tech & AI",
+      "Open source and developer tools",
+      "Action radar",
+      "Tech & AI finance",
+      "Sources worth opening",
+      "Coverage note"
+    ],
+    "tags": [
+      "Frontier Models",
+      "Systems & Infra",
+      "Business & Policy"
+    ],
+    "lead_image": {
+      "src": "/media/2026-12-01/374df950851a.png",
+      "alt": "Mistral’s diagram shows how a still image and a sequence of video frames take different paths to the same search space."
+    },
+    "story_count": 8,
+    "source_count": 15,
+    "reading_time_min": 5,
+    "provenance": {
+      "candidates": 6989,
+      "unreviewed": 6979,
+      "revision": "87f559e",
+      "verified": true,
+      "coverage_complete": null,
+      "source_gap_count": 0
+    }
+  },
+  {
     "issue_number": 58,
     "date": "2026-11-30",
     "title": "DeepSeek Safety, Postgres Branching, and Dell’s AI Server Backlog",
