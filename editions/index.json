@@ -1,5 +1,48 @@
 [
   {
+    "issue_number": 60,
+    "date": "2026-12-02",
+    "title": "Amazon Ergo, Antigravity’s Terms, and the AI Infrastructure Buildout",
+    "window": "Asia/Shanghai [previous day 04:00, 2026-12-02 04:00)",
+    "summary": "Amazon released Ergo, a downloadable coding model with a low-priced Bedrock tier and a faster, limited preview.",
+    "takeaways": [
+      "Amazon released Ergo, a downloadable coding model with a low-priced Bedrock tier and a faster, limited preview.",
+      "Google spelled out how Antigravity can work with other agents. Its terms explicitly permit supported headless and subagent use.",
+      "Patch Rejetto HFS. CISA confirmed exploitation of a critical flaw in the self-hosted file server.",
+      "Hut 8 signed a US$7.2 billion AI data-center lease. South Korea also reported record chip exports."
+    ],
+    "sections": [
+      "Today in 90 seconds",
+      "Tech & AI",
+      "Open source and developer tools",
+      "Action radar",
+      "Tech & AI finance",
+      "Sources worth opening",
+      "Coverage note"
+    ],
+    "tags": [
+      "Frontier Models",
+      "Security & CVEs",
+      "Agent Systems",
+      "Systems & Infra"
+    ],
+    "lead_image": {
+      "src": "/media/2026-12-02/7ae5a1e3b227.png",
+      "alt": "Ai2 shows how documents and questions become a local search environment with grading criteria."
+    },
+    "story_count": 12,
+    "source_count": 20,
+    "reading_time_min": 6,
+    "provenance": {
+      "candidates": 8011,
+      "unreviewed": 7994,
+      "revision": "79af4f9",
+      "verified": true,
+      "coverage_complete": null,
+      "source_gap_count": 0
+    }
+  },
+  {
     "issue_number": 59,
     "date": "2026-12-01",
     "title": "Anthropic’s Training Delay, Searchable Video, and AI Data Centers",
