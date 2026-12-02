@@ -13,6 +13,7 @@
     ],
     "sections": [
       "Today in 90 seconds",
+      "Video walkthrough",
       "Tech & AI",
       "Open source and developer tools",
       "Action radar",
@@ -32,7 +33,7 @@
     },
     "story_count": 11,
     "source_count": 19,
-    "reading_time_min": 6,
+    "reading_time_min": 7,
     "provenance": {
       "candidates": 5889,
       "unreviewed": 5863,
