@@ -1,5 +1,45 @@
 [
   {
+    "issue_number": 62,
+    "date": "2026-12-04",
+    "title": "MiniMax M4, Spatial Vision, and Post-Quantum Tailscale",
+    "window": "Asia/Shanghai [previous day 04:00, 2026-12-04 04:00)",
+    "summary": "MiniMax published the M4 technical report. Ai2 went further with Molmo 3, releasing weights, training data, and code for its spatial vision models.",
+    "takeaways": [
+      "MiniMax published the M4 technical report. Ai2 went further with Molmo 3, releasing weights, training data, and code for its spatial vision models.",
+      "Google released MedGemma 2 for building clinician-supervised tools. SubQ Savant opened API access to a 4 million-token reasoning model.",
+      "Update both ends of a Tailscale connection to use its new post-quantum key exchange.",
+      "Cognition raised more than US$3 billion. Salesforce reported US$11.6 billion in quarterly revenue and raised its full-year forecast."
+    ],
+    "sections": [
+      "Today in 90 seconds",
+      "Tech & AI",
+      "Open source and developer tools",
+      "Action radar",
+      "Tech & AI finance",
+      "Sources worth opening",
+      "Coverage note"
+    ],
+    "tags": [
+      "Security & CVEs"
+    ],
+    "lead_image": {
+      "src": "/media/2026-12-04/3925c74782c8.png",
+      "alt": "Ai2’s Depth-Eval compares point-depth estimates across 17 datasets."
+    },
+    "story_count": 8,
+    "source_count": 14,
+    "reading_time_min": 4,
+    "provenance": {
+      "candidates": 6701,
+      "unreviewed": 6666,
+      "revision": "045c528",
+      "verified": true,
+      "coverage_complete": null,
+      "source_gap_count": 0
+    }
+  },
+  {
     "issue_number": 61,
     "date": "2026-12-03",
     "title": "Gemini Live Audio, Open Web Agents, and AI Infrastructure Spending",
