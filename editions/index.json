@@ -13,6 +13,7 @@
     ],
     "sections": [
       "Today in 90 seconds",
+      "Video walkthrough",
       "Tech & AI",
       "Open source and developer tools",
       "Tech & AI finance",
@@ -29,7 +30,7 @@
       "alt": "Anthropic’s side-by-side plot compares its pretraining loss trend—including three unreleased internal models—against OpenAI’s curve. Each lab evaluates on its own codebase, so absolute vertical values are not directly comparable. Source: (Anthropic)(https://www.anthropic.com/research/measuring-capabilities-pacing-frontier)."
     },
     "story_count": 9,
-    "source_count": 17,
+    "source_count": 18,
     "reading_time_min": 10,
     "provenance": {
       "candidates": 4807,
