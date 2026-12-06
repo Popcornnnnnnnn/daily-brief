@@ -1,5 +1,47 @@
 [
   {
+    "issue_number": 65,
+    "date": "2026-12-07",
+    "title": "AI Math Proofs, Finance Last Exam, and Moore Threads’ 20,000-GPU Cluster",
+    "window": "Asia/Shanghai [previous day 04:00, 2026-12-07 04:00)",
+    "summary": "AI labs pushed formal math into open repositories. OpenAI posted six preprints and a Lean formalization targeting the smooth 4D Poincaré conjecture, while Google DeepMind opened Formal Papers across 42 chronological Lean 4 repositories. Separately, Tencent...",
+    "takeaways": [
+      "AI labs pushed formal math into open repositories. OpenAI posted six preprints and a Lean formalization targeting the smooth 4D Poincaré conjecture, while Google DeepMind opened Formal Papers across 42 chronological Lean 4 repositories. Separately, Tencent Hunyuan released 65 open-problem solutions and 416 raw Hy4 reasoning traces on its HYM140 benchmark.",
+      "Frontier agents still struggle to clear senior financial review. MiniMax’s Finance Last Exam (FLE) v1.0 tested eight leading models on 28 real-world workflows with 89 hard red-line gates. No model cleared 40/100 under realistic short briefs, with Claude Opus 5.5 leading at 38.3.",
+      "Antigravity crossed 5 million weekly users as Intel logged a “No Fix” CPU erratum. Google reset Gemini quotas across Antigravity and expanded cloud Remote Agents, while Sundar Pichai said Gemini 4 Neon passed 100 trillion API tokens in two weeks. On the hardware side, Intel’s latest specification update documented Hyper-Threading erratum RPL081 with no silicon fix planned.",
+      "Open-source systems and chip supply hit major milestones. MiniMax open-sourced MFlashKV for SSD-backed sparse attention, Vercel Labs released tui for native-compiled TypeScript terminal apps, and vphone-windows booted GPU-rendered iOS 27 on Windows. In finance, Moore Threads disclosed a 20,000-GPU MTT S5000 single-cluster delivery, while Nanya Technology’s November DRAM revenue jumped 365% YoY."
+    ],
+    "sections": [
+      "Today in 90 seconds",
+      "Tech & AI",
+      "Open source and developer tools",
+      "Tech & AI finance",
+      "Sources worth opening",
+      "Coverage note"
+    ],
+    "tags": [
+      "Frontier Models",
+      "Security & CVEs",
+      "Agent Systems",
+      "Systems & Infra"
+    ],
+    "lead_image": {
+      "src": "/media/2026-12-07/1fc826ac1712.png",
+      "alt": "Finance Last Exam v1.0 per-unit gated score matrix across 28 workflows (left) and short-brief vs. detailed-playbook score jump (right) for eight frontier models. Source: MiniMax Research (minimax.io/blog/finance-last-exam)."
+    },
+    "story_count": 10,
+    "source_count": 22,
+    "reading_time_min": 12,
+    "provenance": {
+      "candidates": 4168,
+      "unreviewed": 4143,
+      "revision": "099ebce",
+      "verified": true,
+      "coverage_complete": null,
+      "source_gap_count": 0
+    }
+  },
+  {
     "issue_number": 64,
     "date": "2026-12-06",
     "title": "AI Cryptography Flaws, Chronos-3, and NVIDIA’s Filing Delay",
