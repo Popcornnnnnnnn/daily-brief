@@ -13,6 +13,7 @@
     ],
     "sections": [
       "Today in 90 seconds",
+      "Video walkthrough",
       "Tech & AI",
       "Open source and developer tools",
       "Tech & AI finance",
@@ -30,7 +31,7 @@
       "alt": "Finance Last Exam v1.0 per-unit gated score matrix across 28 workflows (left) and short-brief vs. detailed-playbook score jump (right) for eight frontier models. Source: MiniMax Research (minimax.io/blog/finance-last-exam)."
     },
     "story_count": 10,
-    "source_count": 22,
+    "source_count": 23,
     "reading_time_min": 12,
     "provenance": {
       "candidates": 4168,
