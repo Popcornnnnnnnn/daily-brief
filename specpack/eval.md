@@ -8,7 +8,19 @@ python3 publisher/privacy_gate.py .
 pnpm --dir site build
 ```
 
-## Verification Checklist
+## Black-Box Contract Harness (Any Stack / Clean-Room Rebuilds)
+
+Any clean-room rebuild can be scored automatically against all 9 invariants (`[1.1]`–`[4.3]`) via the language-agnostic black-box harness (from the repository root):
+
+```sh
+python3 specpack/tests/contract_harness.py --show-contract
+python3 specpack/tests/contract_harness.py --self-test
+python3 specpack/tests/contract_harness.py --adapter "<your adapter command>" --junit-out junit-daily-brief.xml
+# Score JUnit output with the SpecPack scorer (from https://github.com/Popcornnnnnnnn/specpack):
+python3 /path/to/specpack/eval/score.py --junit junit-daily-brief.xml --spec specpack/spec.md --surface "<chosen surface>"
+```
+
+## Verification Checklist (Reference Repo)
 
 1. **Workflow & Receipt Invariants (`[1.1]`–`[4.2]`):**
    - `tests/test_brief_workflow.py`: verifies lossless bounded partitions (`<= 25` items / `<= 22 KB`), family interleaving, SHA tamper failure, mixed-run detection, timestamp classification (`needs_original_date` for sitemaps), receipt validation, linked `correction_of`, and 20-example holdout evaluation gating.

@@ -1,0 +1,60 @@
+{
+  "pack": "daily-brief",
+  "format_version": "0.2",
+  "scenarios": [
+    {
+      "criterion": "1.1",
+      "name": "noisy-source-interleaving",
+      "input": "35 items from noisy-repo + 5 items from quiet-lab in family tech-ai",
+      "expected": "Partitions bounded to <=25 items and <=22 KB with sha256 hashes; partition 1 includes both noisy-repo and quiet-lab."
+    },
+    {
+      "criterion": "1.2",
+      "name": "partial-partition-review",
+      "input": "Editorial pass reviews only partition 1 out of 2+",
+      "expected": "unreviewed_count == candidate_count - reviewed_count (>0); skipped items are never counted as rejected."
+    },
+    {
+      "criterion": "2.1",
+      "name": "sitemap-lastmod-trap",
+      "input": "sitemap.xml sets lastmod=2026-12-07 on a 2024-03-14 blog post",
+      "expected": "Item is flagged needs_original_date/retrospective or resolved to 2024-03-14, never treated as fresh 2026-12-07 breaking news."
+    },
+    {
+      "criterion": "2.2",
+      "name": "upstream-503-coverage",
+      "input": "broken-feed returns HTTP 503",
+      "expected": "source_coverage records complete=false and failed/partial status; never disguised as a quiet day."
+    },
+    {
+      "criterion": "3.1",
+      "name": "append-only-correction-and-tamper",
+      "input": "Post-run correction + modified partition file bytes",
+      "expected": "Original receipt stays byte-identical, correction sets correction_of, and tampered partition exits non-zero."
+    },
+    {
+      "criterion": "3.2",
+      "name": "readback-delivery-verification",
+      "input": "Publish with valid target vs missing --verify-target",
+      "expected": "delivery_verified=true only when independent readback confirms the destination."
+    },
+    {
+      "criterion": "4.1",
+      "name": "provenance-and-depth-separation",
+      "input": "Unattributed thumbs_down vs quoted 'too shallow' critique + stale expected-sha",
+      "expected": "Unattributed rejected; 'too shallow' categorized outside topic relevance; stale expected-sha rejected."
+    },
+    {
+      "criterion": "4.2",
+      "name": "holdout-20-no-recall-regression",
+      "input": "10-example holdout vs 20-example recall-regressed candidate vs 20-example clean improvement",
+      "expected": "Only >=20 examples with higher accuracy and zero recall regression returns promote=true."
+    },
+    {
+      "criterion": "4.3",
+      "name": "allowlist-privacy-gate",
+      "input": "Draft containing Personal Notes section, local home path, token, and private workspace URL",
+      "expected": "All private sections and sensitive strings are stripped or blocked fail-closed with zero leaked bytes on disk."
+    }
+  ]
+}
