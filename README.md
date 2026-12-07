@@ -17,6 +17,14 @@ flowchart LR
     E -->|"Astro Static Build"| F["Editorial Broadsheet<br/>(Cloudflare Pages)"]
 ```
 
+## Set up or rebuild with your AI agent
+
+Want your own daily brief pipeline (or a version tailored to Obsidian, Slack, Email, or CLI via `specpack/`)? Send this to **Claude Code, Codex, Cursor, or any coding agent**:
+
+```text
+Clone https://github.com/Popcornnnnnnnn/daily-brief. Ask me whether I want to (a) run the local collectors and Astro site as-is, or (b) rebuild it for my own workflow using specpack/SKILL.md. Handle the setup, config files, and verification tests (`unittest` + `publisher/privacy_gate.py`), and only pause when you need my feed choices or Cloudflare/domain settings.
+```
+
 ---
 
 ## Repository Layout
@@ -31,6 +39,9 @@ flowchart LR
 | [`tests/`](tests/) | Offline unit test suites covering workflow invariants, feedback provenance, execution audits, and publication sanitization |
 
 ---
+
+<details>
+<summary><strong>Manual setup, Cloudflare Pages deploy &amp; collector commands (for agents or manual install)</strong></summary>
 
 ## Quick Start
 
@@ -80,6 +91,8 @@ Environment variables supported by the collectors:
 - `DAILY_BRIEF_BRIDGE_REPO`: path to your private Git state repo checkout
 - `DAILY_BRIEF_BRIDGE_LOCK`: path to the shared bridge lockfile
 - `GH_BIN`: path to the GitHub CLI binary (`gh`)
+
+</details>
 
 ---
 

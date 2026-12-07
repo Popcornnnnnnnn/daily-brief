@@ -17,6 +17,14 @@ flowchart LR
     E -->|"Astro 静态构建"| F["编辑大报站点<br/>(Cloudflare Pages)"]
 ```
 
+## 让 AI Agent 帮你部署或按需重建
+
+想搭一套自己的每日简报管线，或通过 `specpack/` 改成适配 Obsidian、Slack、邮件或 CLI 的版本？直接把下面这段话发给 **Claude Code、Codex、Cursor 或任意编程 Agent**：
+
+```text
+拉取 https://github.com/Popcornnnnnnnn/daily-brief。先问我是想 (a) 直接在本地运行采集器与 Astro 站点，还是 (b) 按 specpack/SKILL.md 为我的个人工作流定制重建。请帮我完成配置与测试验证（`unittest` 和 `publisher/privacy_gate.py`），只在需要我确认信息源偏好或 Cloudflare/域名设置时停下来问我。
+```
+
 ---
 
 ## 仓库结构
@@ -31,6 +39,9 @@ flowchart LR
 | [`tests/`](tests/) | 离线单元测试套件，覆盖工作流不变量、反馈溯源、执行审计与发布脱敏 |
 
 ---
+
+<details>
+<summary><strong>手动运行、Cloudflare Pages 部署与采集器命令（供 Agent 或手动排查参考）</strong></summary>
 
 ## 快速开始
 
@@ -80,6 +91,8 @@ python3 collectors/open-source/collector.py collect
 - `DAILY_BRIEF_BRIDGE_REPO`：私有 Git 状态仓库的本地检出路径
 - `DAILY_BRIEF_BRIDGE_LOCK`：共享桥接锁文件路径
 - `GH_BIN`：GitHub CLI（`gh`）可执行文件路径
+
+</details>
 
 ---
 
