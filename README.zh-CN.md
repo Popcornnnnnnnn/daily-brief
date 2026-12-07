@@ -32,7 +32,8 @@ flowchart LR
 | 路径 | 用途 |
 | --- | --- |
 | [`collectors/`](collectors/) | 零依赖 Python 采集器（`tech-ai`、`open-source`）、无损分片器与不可变回执校验器（`brief_workflow.py`）以及反馈台账辅助工具（`brief_feedback.py`） |
-| [`specpack/`](specpack/) | **SpecPack v0.2** 配方（`spec.md` 核心不变量、`decisions.md` 踩坑与死胡同、`SKILL.md` 个性化访谈、脱敏提示词模板与 `eval.md`） |
+| [`editorial/`](editorial/) | 零依赖编辑智能层：盲评双打分、信源分级门槛与付费回执/预算熔断（`scorer.py`）、14 天事件归组、独立源热度与 7 天冷却（`events.py`）、反幻觉与去 AI 腔护栏（`guard.py`），以及离线 SelectBench 评测（`eval_selection.py`） |
+| [`specpack/`](specpack/) | **SpecPack v0.2** 配方（`spec.md` 核心不变量、`decisions.md` 踩坑与死胡同、`SKILL.md` 个性化访谈、脱敏提示词模板、`tests/contract_harness.py` 与 `eval.md`） |
 | [`publisher/`](publisher/) | 确定性 Markdown 导出器、Notion 附件图片本地化工具、可选纯计数来源增强器以及零容忍 [`privacy_gate.py`](publisher/privacy_gate.py) |
 | [`editions/`](editions/) | 公开每日刊期（`YYYY-MM-DD.md`）与 `index.json` |
 | [`site/`](site/) | 基于 Astro 5、React 19、Tailwind CSS v4 与本地托管可变字体（`Fraunces`、`Inter`、`JetBrains Mono`）构建的浅色编辑网站 |
