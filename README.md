@@ -32,7 +32,7 @@ Clone https://github.com/Popcornnnnnnnn/daily-brief. Ask me whether I want to (a
 | Path | Purpose |
 | --- | --- |
 | [`collectors/`](collectors/) | Zero-dependency Python collectors (`tech-ai`, `open-source`), lossless partitioner & immutable receipt validator (`brief_workflow.py`), and feedback ledger helper (`brief_feedback.py`) |
-| [`editorial/`](editorial/) | Zero-dependency editorial intelligence layer: blind dual-pass scorer with source-tier thresholds, paid-call receipt cache & budget breaker (`scorer.py`), 14-day event grouping with heat & 7-day cooldown (`events.py`), anti-hallucination & wording guard (`guard.py`), and offline SelectBench evaluator (`eval_selection.py`) |
+| [`editorial/`](editorial/) | Zero-dependency editorial intelligence layer: end-to-end production pipeline CLI (`pipeline.py`: `sync-state`, `prepare-blind`, `run`, `guard`, `commit-edition`), blind dual-pass scorer with source-tier thresholds, paid-call receipt cache & budget breaker (`scorer.py`), 14-day event grouping with heat & 7-day cooldown (`events.py`), anti-hallucination & wording guard (`guard.py`), and offline SelectBench evaluator (`eval_selection.py`) |
 | [`specpack/`](specpack/) | **SpecPack v0.2** recipe (`spec.md` core invariants, `decisions.md` traps/dead ends, `SKILL.md` personalisation interview, sanitized prompt templates, `tests/contract_harness.py`, `eval.md`) |
 | [`publisher/`](publisher/) | Deterministic Markdown exporter, Notion file-image localizer, optional counter-only provenance enricher, and zero-tolerance `privacy_gate.py` |
 | [`editions/`](editions/) | Public daily editions (`YYYY-MM-DD.md`) and `index.json` |

@@ -3,17 +3,28 @@
 from __future__ import annotations
 
 import datetime as dt
+import io
 import json
+import subprocess
 import sys
 import tempfile
 import unittest
+from contextlib import redirect_stdout
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from editorial.config import BudgetLimits, compute_weighted_score, effective_threshold
+from collectors import brief_workflow as bw
+from editorial.config import (
+    BudgetLimits,
+    compute_weighted_score,
+    effective_threshold,
+    load_source_policy_overrides,
+    resolve_source_policy,
+)
 from editorial.eval_selection import (
     check_holdout_promotion_gate,
     compute_metrics,
@@ -23,10 +34,18 @@ from editorial.eval_selection import (
 )
 from editorial.events import EventStore, compute_event_heat, elect_representative
 from editorial.guard import (
+    audit_edition_markdown,
     check_title_grounding,
     deterministic_period_lead,
     find_slop_phrases,
     verify_period_summary,
+)
+from editorial.pipeline import (
+    commit_delivered_edition,
+    main as pipeline_main,
+    prepare_blind_packets,
+    run_pipeline,
+    sync_state_repo,
 )
 from editorial.scorer import (
     BudgetExceededError,
@@ -313,6 +332,574 @@ class TestP2GuardAndSelectBench(unittest.TestCase):
             out_tpl = Path(tmp) / "starter.jsonl"
             exported = export_gold_template_from_editions(ed_dir, out_tpl, limit=10)
             self.assertEqual(exported, 1)
+
+
+def _init_pinned_state_repo(repo_dir: Path, tech_items: list[dict], oss_items: list[dict]) -> str:
+    """Create a real local Git repo with hash-verified multi-partition collector manifests."""
+    repo_dir.mkdir(parents=True, exist_ok=True)
+    dummy_script = repo_dir / "collector.py"
+    dummy_script.write_text("# test collector\n", encoding="utf-8")
+    tech_cov = [
+        {"source_id": sid, "method": "feed", "status": "complete", "count": sum(1 for i in tech_items if i["source_id"] == sid)}
+        for sid in sorted({i["source_id"] for i in tech_items})
+    ]
+    oss_cov = [
+        {"source_id": sid, "method": "github_api", "status": "complete", "count": sum(1 for i in oss_items if i["source_id"] == sid)}
+        for sid in sorted({i["source_id"] for i in oss_items})
+    ]
+    bw.write_input_manifest(
+        repo_dir,
+        "tech-ai",
+        {
+            "run_id": "20261208T035000+0800",
+            "generated_at": "2026-12-07T19:50:00Z",
+            "collection_lookback_hours": 72,
+            "export_hours": 48,
+            "coverage": tech_cov,
+            "items": [dict(i) for i in tech_items],
+        },
+        {"workflow_export_mode": "collection"},
+        dummy_script,
+    )
+    bw.write_input_manifest(
+        repo_dir,
+        "open-source",
+        {
+            "run_id": "20261208T035200+0800",
+            "generated_at": "2026-12-07T19:52:00Z",
+            "collection_lookback_hours": 168,
+            "export_hours": 72,
+            "coverage": oss_cov,
+            "items": [dict(i) for i in oss_items],
+        },
+        {"workflow_export_mode": "collection"},
+        dummy_script,
+    )
+    dummy_script.unlink()
+    subprocess.run(["git", "-C", str(repo_dir), "init", "-q"], check=True)
+    subprocess.run(["git", "-C", str(repo_dir), "config", "user.name", "Test"], check=True)
+    subprocess.run(["git", "-C", str(repo_dir), "config", "user.email", "test@example.com"], check=True)
+    subprocess.run(["git", "-C", str(repo_dir), "add", "."], check=True)
+    subprocess.run(["git", "-C", str(repo_dir), "commit", "-q", "-m", "fixture inputs"], check=True)
+    return subprocess.check_output(["git", "-C", str(repo_dir), "rev-parse", "HEAD"], text=True).strip()
+
+
+def _make_item(
+    *,
+    source_id: str,
+    source_name: str,
+    family: str,
+    item_id: str,
+    url: str,
+    title: str,
+    summary: str = "Concrete technical release details with reproducible benchmarks.",
+    published_at: str = "2026-12-07T10:00:00Z",
+    published_precision: str = "datetime",
+) -> dict:
+    return {
+        "source_id": source_id,
+        "source_name": source_name,
+        "family": family,
+        "source_item_id": item_id,
+        "url": url,
+        "canonical_url": url,
+        "title": title,
+        "summary": summary,
+        "published_at": published_at,
+        "published_precision": published_precision,
+        "first_seen_at": "2026-12-07T12:00:00Z",
+        "last_seen_at": "2026-12-07T12:00:00Z",
+        "raw_run_id": "20261208T035000+0800",
+    }
+
+
+class TestEditorialPipelineWiring(unittest.TestCase):
+    def test_resolve_source_policy_and_overrides(self) -> None:
+        self.assertEqual(resolve_source_policy("anthropic"), ("T1", None))
+        self.assertEqual(resolve_source_policy("watched-some-cli"), ("T1_5", "ecosystem"))
+        self.assertEqual(resolve_source_policy("arxiv-cs"), ("T2", "research_firehose"))
+        self.assertEqual(resolve_source_policy("custom-lab", family="ai-labs"), ("T1", None))
+        self.assertEqual(resolve_source_policy("unknown-blog"), ("T2", None))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp) / "policy.json"
+            p.write_text(json.dumps({"noisy-feed": {"tier": "EXCLUDE"}, "my-lab": ["T1", "ecosystem"]}), encoding="utf-8")
+            overrides = load_source_policy_overrides(p)
+            self.assertEqual(resolve_source_policy("noisy-feed", overrides=overrides), ("EXCLUDE", None))
+            self.assertEqual(resolve_source_policy("my-lab", overrides=overrides), ("T1", "ecosystem"))
+
+    def test_events_undated_activity_and_idempotent_reingest(self) -> None:
+        now = dt.datetime(2026, 12, 8, 0, 0, tzinfo=dt.timezone.utc)
+        with tempfile.TemporaryDirectory() as tmp:
+            store = EventStore.load(Path(tmp) / "events.json")
+            item = {
+                "candidate_id": "open-source:undated-1",
+                "source_id": "github-trending-daily",
+                "source_tier": "T2",
+                "title": "FastKernel ships zero-copy RPC transport",
+                "summary": "Zero-copy RPC transport with 40% lower latency.",
+                "published_at": "",
+                "avg_score": 84,
+            }
+            r1 = store.ingest_item(item, now=now)
+            self.assertEqual(r1["relation"], "NEW_EVENT")
+            ev = store.events[r1["event_id"]]
+            self.assertEqual(ev["items"][0]["published_at"], "")  # never fabricated!
+            self.assertGreater(ev["heat"], 0.9)
+
+            # Re-ingesting the same candidate_id is idempotent (no duplicate entry)
+            r2 = store.ingest_item({**item, "avg_score": 86}, now=now)
+            self.assertEqual(r2["event_id"], r1["event_id"])
+            self.assertEqual(r2["relation"], "ALREADY_INGESTED")
+            self.assertEqual(len(store.events[r1["event_id"]]["items"]), 1)
+            self.assertEqual(store.events[r1["event_id"]]["items"][0]["avg_score"], 86)
+
+    def test_prepare_blind_verifies_all_partitions_dedupes_and_strips_identity(self) -> None:
+        # Build > 25 arxiv items so tech-ai spans multiple partitions (0001 and 0002+)
+        tech_items = [
+            _make_item(
+                source_id="anthropic",
+                source_name="Anthropic News",
+                family="ai-labs",
+                item_id="a1",
+                url="https://example.org/anthropic-release",
+                title="Acme releases OpenKernel 4.0 deterministic sandbox",
+            ),
+            _make_item(
+                source_id="hf-blog",
+                source_name="Hugging Face Blog",
+                family="ai-labs",
+                item_id="hf1",
+                url="https://example.org/hf-title-only",
+                title="Harness Adapters for All, Now!",
+                summary="",  # real-world empty summary on T1 blog
+            ),
+            _make_item(
+                source_id="github-advisories",
+                source_name="GitHub Security Advisories",
+                family="security",
+                item_id="adv1",
+                url="https://example.org/advisory/ghsa-0001",
+                title="Critical RCE in ExampleServer 2.1",
+            ),
+            _make_item(
+                source_id="hacker-news",
+                source_name="Hacker News",
+                family="community",
+                item_id="after1",
+                url="https://example.org/after-cutoff",
+                title="Post-cutoff announcement",
+                published_at="2026-12-08T05:00:00+08:00",  # after 04:00 Shanghai cutoff
+            ),
+            _make_item(
+                source_id="hacker-news",
+                source_name="Hacker News",
+                family="community",
+                item_id="old1",
+                url="https://example.org/too-old",
+                title="Very old post",
+                published_at="2026-10-01T10:00:00Z",  # older than 14d
+            ),
+        ]
+        for idx in range(30):
+            tech_items.append(
+                _make_item(
+                    source_id="arxiv",
+                    source_name="arXiv",
+                    family="research",
+                    item_id=f"arx-{idx:03d}",
+                    url=f"https://arxiv.org/abs/2612.{idx:05d}",
+                    title=f"Preprint {idx} on Sparse Attention",
+                    published_precision="date",
+                )
+            )
+        oss_items = [
+            # Exact cross-collector canonical URL duplicate of github-advisories
+            _make_item(
+                source_id="github-advisories",
+                source_name="GitHub Security Advisories",
+                family="security",
+                item_id="adv1-oss",
+                url="https://example.org/advisory/ghsa-0001",
+                title="Critical RCE in ExampleServer 2.1",
+            ),
+            _make_item(
+                source_id="new-repositories",
+                source_name="New Repositories",
+                family="new-repositories",
+                item_id="repo1",
+                url="https://github.com/example/fast-kv",
+                title="example/fast-kv",
+                summary="SSD-backed sparse attention KV cache in C++17.",
+            ),
+        ]
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            state_dir = tmp_path / "state"
+            out_dir = tmp_path / "work"
+            sha = _init_pinned_state_repo(state_dir, tech_items, oss_items)
+
+            # Confirm tech-ai actually produced >= 2 research partitions
+            manifest = json.loads((state_dir / "brief-workflow/inputs/tech-ai/manifest.json").read_text(encoding="utf-8"))
+            self.assertGreaterEqual(len([p for p in manifest["partitions"] if p["family"] == "research"]), 2)
+
+            triage = prepare_blind_packets(state_dir, sha, "2026-12-08", out_dir)
+            self.assertTrue(triage["revision_binding_verified"])
+            self.assertEqual(triage["candidate_count"], len(tech_items) + len(oss_items))
+            self.assertEqual(triage["duplicate_count"], 1)
+            self.assertEqual(triage["prefiltered_count"], 3)  # 1 duplicate + 1 after_cutoff + 1 older_context
+            self.assertEqual(triage["blind_packets_emitted"], triage["scorable_count"])
+
+            packets = [
+                json.loads(line)
+                for line in (out_dir / "blind-packets.jsonl").read_text(encoding="utf-8").splitlines()
+                if line.strip()
+            ]
+            # First packet must be T1 ai-labs (anthropic), NOT arxiv firehose; hf-blog title-only must be included
+            titles = [p["blind_material"]["title"] for p in packets]
+            self.assertEqual(titles[0], "Acme releases OpenKernel 4.0 deterministic sandbox")
+            self.assertIn("Harness Adapters for All, Now!", titles)
+            self.assertEqual(titles[-1][:8], "Preprint")
+            # Strict blind contract: zero source metadata leaked into blind packets
+            for pkt in packets:
+                bm = pkt["blind_material"]
+                self.assertEqual(set(bm.keys()), {"title", "published_at", "body"})
+                self.assertNotIn("source_tier", pkt)
+                self.assertNotIn("source_id", pkt)
+
+            # Wrong SHA fails closed
+            with self.assertRaises(ValueError):
+                prepare_blind_packets(state_dir, "0" * 40, "2026-12-08", out_dir)
+
+    def test_pipeline_end_to_end_scores_file_grouping_cooldown_and_receipt(self) -> None:
+        tech_items = [
+            _make_item(
+                source_id="anthropic",
+                source_name="Anthropic News",
+                family="ai-labs",
+                item_id="t1-openkernel",
+                url="https://example.org/openkernel-4",
+                title="Acme releases OpenKernel 4.0 deterministic sandbox",
+                summary="Acme ships OpenKernel 4.0 deterministic sandbox runtime with 42% lower latency.",
+            ),
+            _make_item(
+                source_id="hacker-news",
+                source_name="Hacker News",
+                family="community",
+                item_id="t2-rewrite",
+                url="https://news.example.org/openkernel-4-coverage",
+                title="Acme releases OpenKernel 4.0 deterministic sandbox runtime",
+                summary="Coverage of Acme OpenKernel 4.0 deterministic sandbox runtime with 42% lower latency.",
+            ),
+            _make_item(
+                source_id="hacker-news",
+                source_name="Hacker News",
+                family="community",
+                item_id="t2-roundup",
+                url="https://news.example.org/weekly-digest",
+                title="Weekly Digest: Acme OpenKernel 4.0 deterministic sandbox and 9 other links",
+                summary="Acme OpenKernel 4.0 deterministic sandbox runtime roundup.",
+            ),
+            _make_item(
+                source_id="hacker-news",
+                source_name="Hacker News",
+                family="community",
+                item_id="t2-low",
+                url="https://news.example.org/routine-post",
+                title="Minor CSS button tweak",
+                summary="Adjusted padding on one modal dialog.",
+            ),
+        ]
+        oss_items = [
+            _make_item(
+                source_id="new-repositories",
+                source_name="New Repositories",
+                family="new-repositories",
+                item_id="oss-1",
+                url="https://github.com/example/mflashkv",
+                title="MiniMax-AI/MFlashKV",
+                summary="SSD-backed sparse attention KV cache transport in C++17.",
+            ),
+        ]
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            state_dir = tmp_path / "state"
+            out_day1 = tmp_path / "day1"
+            out_day2 = tmp_path / "day2"
+            events_path = tmp_path / "events.json"
+            receipts_path = tmp_path / "receipts.sqlite"
+            sha = _init_pinned_state_repo(state_dir, tech_items, oss_items)
+
+            # Prepare blind packets and write a mixed-format scores JSONL
+            prepare_blind_packets(state_dir, sha, "2026-12-08", out_day1)
+            index = json.loads((out_day1 / "candidate-index.json").read_text(encoding="utf-8"))
+            by_title = {v["title"]: k for k, v in index.items()}
+
+            scores_path = tmp_path / "scores.jsonl"
+            score_rows = [
+                # Both passes in one line for T1 OpenKernel (avg 80 >= 60 -> selected)
+                {
+                    "candidate_id": by_title["Acme releases OpenKernel 4.0 deterministic sandbox"],
+                    "passes": [
+                        {"content_type": "product_launch", "axes": {"sig": 8, "nov": 8, "cred": 8, "reson": 8, "act": 8}},
+                        {"content_type": "product_launch", "axes": {"sig": 8, "nov": 8, "cred": 8, "reson": 8, "act": 8}},
+                    ],
+                },
+                # Separate pass_index lines for T2 rewrite (avg 80 >= 76 -> selected, collapses into T1 event!)
+                {
+                    "candidate_id": by_title["Acme releases OpenKernel 4.0 deterministic sandbox runtime"],
+                    "pass_index": 1,
+                    "content_type": "product_launch",
+                    "axes": {"sig": 8, "nov": 8, "cred": 8, "reson": 8, "act": 8},
+                },
+                {
+                    "candidate_id": by_title["Acme releases OpenKernel 4.0 deterministic sandbox runtime"],
+                    "pass_index": 2,
+                    "content_type": "product_launch",
+                    "axes": {"sig": 8, "nov": 8, "cred": 8, "reson": 8, "act": 8},
+                },
+                # Roundup (avg 80 >= 76 -> attached as roundup, NOT standalone event)
+                {
+                    "candidate_id": by_title["Weekly Digest: Acme OpenKernel 4.0 deterministic sandbox and 9 other links"],
+                    "passes": [
+                        {"content_type": "industry_event", "axes": {"sig": 8, "nov": 8, "cred": 8, "reson": 8, "act": 8}},
+                        {"content_type": "industry_event", "axes": {"sig": 8, "nov": 8, "cred": 8, "reson": 8, "act": 8}},
+                    ],
+                },
+                # Low-scoring T2 item (avg 60 < 76 -> understand tier -> no_material_change)
+                {
+                    "candidate_id": by_title["Minor CSS button tweak"],
+                    "passes": [
+                        {"content_type": "tool_or_prompt", "axes": {"sig": 6, "nov": 6, "cred": 6, "reson": 6, "act": 6}},
+                        {"content_type": "tool_or_prompt", "axes": {"sig": 6, "nov": 6, "cred": 6, "reson": 6, "act": 6}},
+                    ],
+                },
+                # OSS MFlashKV (avg 80 >= 76 -> selected)
+                {
+                    "candidate_id": by_title["MiniMax-AI/MFlashKV"],
+                    "passes": [
+                        {"content_type": "tool_or_prompt", "axes": {"sig": 8, "nov": 8, "cred": 8, "reson": 8, "act": 8}},
+                        {"content_type": "tool_or_prompt", "axes": {"sig": 8, "nov": 8, "cred": 8, "reson": 8, "act": 8}},
+                    ],
+                },
+            ]
+            scores_path.write_text("\n".join(json.dumps(r) for r in score_rows) + "\n", encoding="utf-8")
+
+            plan = run_pipeline(
+                root=state_dir,
+                revision=sha,
+                report_date="2026-12-08",
+                out=out_day1,
+                events_store_path=events_path,
+                receipts_db=receipts_path,
+                scorer_mode="scores-file",
+                scores_file=scores_path,
+            )
+
+            # T1 OpenKernel + T2 rewrite + roundup collapse into 1 OpenKernel event; MFlashKV is event #2
+            main_stories = plan["edition"]["main_stories"]
+            self.assertEqual(len(main_stories), 2)
+            reps = {e["representative"]["source_id"]: e for e in main_stories}
+            self.assertIn("anthropic", reps)
+            self.assertIn("new-repositories", reps)
+            self.assertEqual(reps["anthropic"]["distinct_source_count"], 2)  # T1 + T2 rewrite
+            self.assertTrue((out_day1 / "editorial-brief-plan.md").exists())
+
+            # Decisions draft reconciles strictly with brief_workflow.validate_record()
+            final_decisions = list(plan["decisions_draft"])
+            for entry in main_stories:
+                rep = entry["representative"]
+                final_decisions.append(
+                    {
+                        "candidate_id": rep["candidate_id"],
+                        "disposition": "selected",
+                        "event_id": entry["event_id"],
+                        "evidence_urls": [rep["canonical_url"]],
+                        "reported_url": rep["canonical_url"],
+                        "reason": "Primary source verified.",
+                    }
+                )
+            receipt = {
+                "schema_version": 1,
+                "run_id": "daily_20261208_0400",
+                "report_date": "2026-12-08",
+                "window_start": plan["window_start"],
+                "window_end": plan["window_end"],
+                "policy_version": bw.POLICY_VERSION,
+                "strategy_version": "editorial-v1",
+                "input_revision": sha,
+                "candidate_count": plan["totals"]["candidate_count"],
+                "decisions": final_decisions,
+                "unreviewed_count": 0,
+                "editorial_complete": True,
+                "delivery_verified": False,
+            }
+            bw.validate_record(receipt, known_ids=set(index.keys()))
+
+            # Re-running same day with --scorer none reuses cached receipts (0 new calls) and stays idempotent
+            plan_retry = run_pipeline(
+                root=state_dir,
+                revision=sha,
+                report_date="2026-12-08",
+                out=out_day1,
+                events_store_path=events_path,
+                receipts_db=receipts_path,
+                scorer_mode="none",
+            )
+            self.assertEqual(plan_retry["totals"]["reused_receipts"], 10)
+            self.assertEqual(plan_retry["edition"]["event_ids"], plan["edition"]["event_ids"])
+
+            # Default record_history=False did NOT suppress events yet; commit-edition records delivery!
+            commit_delivered_edition(
+                events_store_path=events_path,
+                edition_date="2026-12-08",
+                event_ids=plan["edition"]["event_ids"],
+            )
+
+            # Next day: same already-delivered events with no new development are suppressed by 7-day cooldown
+            plan_day2 = run_pipeline(
+                root=state_dir,
+                revision=sha,
+                report_date="2026-12-09",
+                out=out_day2,
+                events_store_path=events_path,
+                receipts_db=receipts_path,
+                scorer_mode="none",
+                window_hours=72.0,
+            )
+            self.assertEqual(plan_day2["edition"]["main_stories"], [])
+            self.assertEqual(len(plan_day2["edition"]["suppressed_by_cooldown"]), 2)
+
+    def test_pipeline_budget_breaker_preserves_unreviewed_accounting(self) -> None:
+        tech_items = [
+            _make_item(
+                source_id="anthropic",
+                source_name="Anthropic News",
+                family="ai-labs",
+                item_id=f"item-{i}",
+                url=f"https://example.org/release-{i}",
+                title=f"Release {i}: Deterministic Kernel {i}.0",
+                summary=f"Concrete benchmark numbers for release {i}.",
+            )
+            for i in range(3)
+        ]
+        oss_items = [
+            _make_item(
+                source_id="new-repositories",
+                source_name="New Repositories",
+                family="new-repositories",
+                item_id="oss-1",
+                url="https://github.com/example/tool-1",
+                title="example/tool-1",
+                summary="Fast CLI tool for local builds.",
+            )
+        ]
+
+        def fake_llm(_sys: str, _user: str, _pass_idx: int) -> dict:
+            return {"text": json.dumps({"content_type": "product_launch", "axes": {"sig": 8, "nov": 8, "cred": 8, "reson": 8, "act": 8}})}
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            state_dir = tmp_path / "state"
+            out_dir = tmp_path / "out"
+            sha = _init_pinned_state_repo(state_dir, tech_items, oss_items)
+
+            plan = run_pipeline(
+                root=state_dir,
+                revision=sha,
+                report_date="2026-12-08",
+                out=out_dir,
+                events_store_path=tmp_path / "events.json",
+                receipts_db=tmp_path / "receipts.sqlite",
+                scorer_mode="openai-compat",
+                model="mock-llm",
+                llm_caller=fake_llm,
+                budget_limits=BudgetLimits(per_minute=2, per_hour=10, per_day=50),
+            )
+            self.assertTrue(plan["totals"]["budget_stopped"])
+            self.assertEqual(plan["totals"]["scored_count"], 1)
+            self.assertEqual(len(plan["edition"]["main_stories"]), 1)
+            # 1 scored + selected (awaiting verification) + 3 unscored = 4 unreviewed in draft
+            self.assertEqual(plan["totals"]["unreviewed_count"], 4)
+
+    def test_guard_cli_and_audit_edition_markdown(self) -> None:
+        clean_md = """---
+date: "2026-12-08"
+title: "Acme OpenKernel 4.0 and MFlashKV"
+---
+
+## Today in 90 seconds
+
+- **Acme shipped OpenKernel 4.0 with 42% lower latency.** The deterministic sandbox runtime now supports Linux and macOS.
+- **MiniMax open-sourced MFlashKV for SSD-backed sparse attention.** The C++17 transport cuts KV cache memory cost.
+
+## Tech & AI
+
+### Acme ships OpenKernel 4.0 deterministic sandbox with 42% lower latency
+
+Acme released OpenKernel 4.0 for Linux and macOS, cutting sandbox startup latency by 42%.
+
+## Open source and developer tools
+
+### MiniMax open-sources MFlashKV for SSD-backed sparse attention
+
+MiniMax released MFlashKV, a C++17 SSD-backed sparse attention KV cache transport.
+"""
+        hallucinated_md = clean_md.replace(
+            "The deterministic sandbox runtime now supports Linux and macOS.",
+            "This game-changer runtime also adds NVIDIA Blackwell support with 99% faster throughput.",
+        )
+
+        clean_res = audit_edition_markdown(clean_md)
+        self.assertTrue(clean_res["passed"], msg=json.dumps(clean_res, indent=2))
+        self.assertEqual(clean_res["slop_phrases"], [])
+        self.assertEqual(clean_res["failed_titles"], [])
+
+        bad_res = audit_edition_markdown(hallucinated_md, known_entities=["NVIDIA"])
+        self.assertFalse(bad_res["passed"])
+        self.assertIn("game-changer", bad_res["slop_phrases"])
+        self.assertTrue(bad_res["summary_check"]["used_fallback"])
+        self.assertTrue(any("NVIDIA" in v for v in bad_res["summary_check"]["violations"]))
+        self.assertTrue(any("99%" in v for v in bad_res["summary_check"]["violations"]))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            clean_path = Path(tmp) / "clean.md"
+            bad_path = Path(tmp) / "bad.md"
+            clean_path.write_text(clean_md, encoding="utf-8")
+            bad_path.write_text(hallucinated_md, encoding="utf-8")
+
+            buf_ok = io.StringIO()
+            with redirect_stdout(buf_ok):
+                rc_ok = pipeline_main(["guard", "--draft", str(clean_path), "--strict"])
+            self.assertEqual(rc_ok, 0)
+            self.assertTrue(json.loads(buf_ok.getvalue())["passed"])
+
+            buf_bad = io.StringIO()
+            with redirect_stdout(buf_bad):
+                rc_bad = pipeline_main(["guard", "--draft", str(bad_path), "--strict"])
+            self.assertEqual(rc_bad, 1)
+            self.assertFalse(json.loads(buf_bad.getvalue())["passed"])
+
+    def test_sync_state_repo_validation_and_pinned_checkout(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            dest = Path(tmp) / "state"
+            with self.assertRaises(ValueError):
+                sync_state_repo(repo="invalid slug with spaces", dest=dest)
+            with self.assertRaises(ValueError):
+                sync_state_repo(repo="owner/repo", dest=dest, revision="shortsha")
+
+            # Simulate already-cloned repo with mocked git calls to verify exact SHA pin
+            (dest / ".git").mkdir(parents=True)
+            sha = "a" * 40
+            with mock.patch("editorial.pipeline.subprocess.run") as m_run, mock.patch(
+                "editorial.pipeline.subprocess.check_output", return_value=sha + "\n"
+            ):
+                m_run.return_value = subprocess.CompletedProcess(args=[], returncode=0)
+                res = sync_state_repo(repo="owner/state-repo", dest=dest, revision=sha)
+            self.assertEqual(res["revision"], sha)
+            self.assertEqual(res["repo"], "owner/state-repo")
 
 
 if __name__ == "__main__":
