@@ -1,5 +1,92 @@
 [
   {
+    "issue_number": 67,
+    "date": "2026-12-09",
+    "title": "Nano Banana 3, Muse Ember 1.1, and EU Cloud Gatekeepers",
+    "window": "Asia/Shanghai [previous day 04:00, 2026-12-09 04:00)",
+    "summary": "Google launched Nano Banana 3 with editable layers, object isolation, transparent PNG exports, and 8K upscaling at flat base API pricing, while Meta released Muse Ember 1.1 with a 30% token price cut ($0.07 input / $0.35 output per 1M tokens) and no long-pr...",
+    "takeaways": [
+      "Google launched Nano Banana 3 with editable layers, object isolation, transparent PNG exports, and 8K upscaling at flat base API pricing, while Meta released Muse Ember 1.1 with a 30% token price cut ($0.07 input / $0.35 output per 1M tokens) and no long-prompt surcharge up to 1M tokens.",
+      "Anthropic banned using Claude for cryptanalysis across all customers, the UK AI Security Institute found open-weight Kimi K3.1 Pro matches Claude Mythos 5 on hardened cyber ranges, and OpenRouter’s State of AI 2026 showed token usage rose 25x to 3.13 quadrillion as agentic traffic hit 79%.",
+      "The European Commission designated AWS and Microsoft Azure as the first cloud DMA gatekeepers with a six-month compliance deadline, Microsoft urged Congress to pass federal AI safety laws in H1 2027, and the U.S. DOJ charged Shuwei Shao in a $2.5 billion NVIDIA GPU smuggling case tied to Megaspeed.",
+      "Action radar: Update Hugging Face SSH known_hosts before today’s 09:00 UTC post-quantum host-key rotation, patch TeamViewer’s CVSS 10.0 remote code execution chain (CVE-2026-125690), and apply Microsoft’s December Patch Tuesday fixes while keeping Exchange SE OWA mitigations active (CVE-2026-145693)."
+    ],
+    "sections": [
+      "Today in 90 seconds",
+      "Tech & AI",
+      "Open source and developer tools",
+      "Action radar",
+      "Tech & AI finance",
+      "Sources worth opening",
+      "Coverage note"
+    ],
+    "tags": [
+      "Frontier Models",
+      "Security & CVEs",
+      "Agent Systems",
+      "Systems & Infra"
+    ],
+    "lead_image": {
+      "src": "/media/2026-12-09/f30e6b3a5d85.png",
+      "alt": "Nano Banana 3 native transparent sticker and logo exports with clean alpha edges and sharp typography. Source: Google DeepMind."
+    },
+    "story_count": 20,
+    "source_count": 34,
+    "reading_time_min": 15,
+    "provenance": {
+      "candidates": 8455,
+      "unreviewed": 5844,
+      "revision": "cfdb6e4",
+      "verified": true,
+      "coverage_complete": null,
+      "source_gap_count": 0
+    }
+  },
+  {
+    "issue_number": 66,
+    "date": "2026-12-08",
+    "title": "Interoperable Context, Cohere Transcribe 2, and HashiCorp’s CI Breach",
+    "window": "Asia/Shanghai [previous day 04:00, 2026-12-08 04:00)",
+    "summary": "OpenAI, Microsoft, NVIDIA, and Notion launched Interoperable Context. The December 7 coalition commits to portable knowledge bases, skills, plugins, and artifacts across AI agents using MCP and AGENTS.md—while keeping chat histories and personal memory priv...",
+    "takeaways": [
+      "OpenAI, Microsoft, NVIDIA, and Notion launched Interoperable Context. The December 7 coalition commits to portable knowledge bases, skills, plugins, and artifacts across AI agents using MCP and AGENTS.md—while keeping chat histories and personal memory private.",
+      "Open-weight speech, real-time video, and agent-training recipes all shipped. Cohere released Transcribe 2 (2B) and Transcribe 2 Nano (450M) under Apache 2.0, Shengshu opened Vidu S3 for real-time 1080p interactive avatars and video editing, and Hugging Face published end-to-end recipes for training harness adapters.",
+      "Two critical supply-chain and zero-day security alerts hit production stacks. HashiCorp restricted new software releases under HCSEC-2026-64 after compromised GitHub bots ran secret-harvesting CI workflows across 12 repositories, while CISA added actively exploited Exchange Server SE zero-day CVE-2026-145693 (CVSS 9.3, no permanent patch yet) with a December 10 deadline.",
+      "Safety holdbacks and sovereign chip backing shaped policy and finance. MiniMax confirmed it is delaying M4 open weights over cryptanalysis risks, California lawmakers introduced the Assure Act to put state auditors inside frontier AI labs, and the UK awarded £146.8 million in pre-purchase contracts to three British AI-chip startups."
+    ],
+    "sections": [
+      "Today in 90 seconds",
+      "Video walkthrough",
+      "Tech & AI",
+      "Open source and developer tools",
+      "Action radar",
+      "Tech & AI finance",
+      "Sources worth opening",
+      "Coverage note"
+    ],
+    "tags": [
+      "Frontier Models",
+      "Security & CVEs",
+      "Agent Systems",
+      "Systems & Infra"
+    ],
+    "lead_image": {
+      "src": "/media/2026-12-08/e156f2a214bb.png",
+      "alt": "Cohere Transcribe 2 (4.39% WER) and Transcribe 2 Nano (5.22% WER) on the 7-dataset Hugging Face Open ASR English leaderboard (lower is better). Source: Cohere."
+    },
+    "story_count": 13,
+    "source_count": 25,
+    "reading_time_min": 14,
+    "provenance": {
+      "candidates": 5181,
+      "unreviewed": 5157,
+      "revision": "cd83ec0",
+      "verified": true,
+      "coverage_complete": null,
+      "source_gap_count": 0
+    }
+  },
+  {
     "issue_number": 65,
     "date": "2026-12-07",
     "title": "AI Math Proofs, Finance Last Exam, and Moore Threads’ 20,000-GPU Cluster",
