@@ -43,6 +43,7 @@ try:
         TIER_RANK,
         EventStore,
         default_pair_judge,
+        event_store_lock,
     )
     from .guard import audit_edition_markdown
     from .scorer import (
@@ -69,6 +70,7 @@ except ImportError:
         TIER_RANK,
         EventStore,
         default_pair_judge,
+        event_store_lock,
     )
     from guard import audit_edition_markdown  # type: ignore[no-redef]
     from scorer import (  # type: ignore[no-redef]
@@ -143,6 +145,13 @@ def _write_jsonl(path: Path, rows: list[dict[str, Any]]) -> None:
     bw.atomic_write(path, raw)
 
 
+def _remote_matches_repo(remote_url: str, repo: str) -> bool:
+    cleaned = remote_url.strip().rstrip("/")
+    if cleaned.endswith(".git"):
+        cleaned = cleaned[:-4]
+    return cleaned.lower().endswith("/" + repo.lower()) or cleaned.lower().endswith(":" + repo.lower())
+
+
 def sync_state_repo(
     *,
     repo: str,
@@ -174,20 +183,36 @@ def sync_state_repo(
                 check=True,
                 timeout=120,
             )
+    else:
+        origin_url = subprocess.check_output(
+            [git, "-C", str(dest), "remote", "get-url", "origin"],
+            text=True,
+            timeout=30,
+        ).strip()
+        if not _remote_matches_repo(origin_url, repo):
+            raise ValueError(f"Existing destination {dest} points to {origin_url!r}, expected {repo!r}")
 
     if revision is not None:
-        # Fetch the exact pinned commit if not already present locally
+        # Fetch the exact pinned commit if not already present locally; fall back to branch fetch
+        # on Git hosts that reject unadvertised direct SHA fetches.
         present = subprocess.run(
             [git, "-C", str(dest), "cat-file", "-e", f"{revision}^{{commit}}"],
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
         ).returncode == 0
         if not present:
-            subprocess.run(
+            fetched = subprocess.run(
                 [git, "-C", str(dest), "fetch", "--depth=1", "--quiet", "origin", revision],
-                check=True,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
                 timeout=120,
             )
+            if fetched.returncode != 0:
+                subprocess.run(
+                    [git, "-C", str(dest), "fetch", "--quiet", "origin", branch],
+                    check=True,
+                    timeout=120,
+                )
         target_sha = revision
     else:
         subprocess.run(
@@ -358,6 +383,13 @@ def load_pinned_candidates(
             )
             continue
         if tclass == "recent_discovery" and item["collector"] == "tech-ai" and not include_tech_recent:
+            prefiltered.append(
+                {
+                    "candidate_id": cid,
+                    "disposition": "out_of_scope",
+                    "reason": "outside_tech_news_window",
+                }
+            )
             skipped_recent_tech.append(item)
             continue
         scorable.append(item)
@@ -470,6 +502,7 @@ def prepare_blind_packets(
     report_date: str,
     out: Path,
     *,
+    blind_out: Optional[Path] = None,
     collectors: tuple[str, ...] = DEFAULT_COLLECTORS,
     receipts_db: Optional[Path] = None,
     model: str = "agent-blind",
@@ -479,7 +512,14 @@ def prepare_blind_packets(
     policy_overrides: Optional[dict[str, tuple[str, Optional[str]]]] = None,
     include_tech_recent: bool = True,
 ) -> dict[str, Any]:
-    """Validate all pinned partitions and export strictly blind scoring packets."""
+    """Validate all pinned partitions and export strictly blind scoring packets.
+
+    Blind packets are isolated from internal source/tier metadata (`<out>/blind/blind-packets.jsonl`
+    vs `<out>/internal/`) and keyed solely by opaque `packet_id` (`material_hash`), never exposing
+    `candidate_id` collector prefixes, `source_id`, `source_tier`, or `threshold`.
+    """
+    if passes < 1:
+        raise ValueError(f"passes must be >= 1, got {passes}")
     loaded = load_pinned_candidates(
         root,
         revision,
@@ -489,12 +529,17 @@ def prepare_blind_packets(
         include_tech_recent=include_tech_recent,
     )
     out = Path(out)
-    out.mkdir(parents=True, exist_ok=True)
+    internal_dir = out / "internal"
+    internal_dir.mkdir(parents=True, exist_ok=True)
+    blind_path = Path(blind_out) if blind_out is not None else (out / "blind" / "blind-packets.jsonl")
+    blind_path.parent.mkdir(parents=True, exist_ok=True)
 
     receipts = ReceiptStore(receipts_db) if receipts_db is not None else None
     _, p_ver = load_prompt_with_version(prompt_path)
 
     packets: list[dict[str, Any]] = []
+    seen_hashes: set[str] = set()
+    emitted_candidate_ids: set[str] = set()
     cached_count = 0
     for item in loaded["scorable"]:
         m_hash = item["material_hash"]
@@ -504,10 +549,13 @@ def prepare_blind_packets(
         blind = build_blind_material(_scoring_item_view(item))
         if not blind["body"]:
             continue
+        if m_hash in seen_hashes:
+            continue
+        seen_hashes.add(m_hash)
+        emitted_candidate_ids.add(item["candidate_id"])
         packets.append(
             {
-                "candidate_id": item["candidate_id"],
-                "material_hash": m_hash,
+                "packet_id": m_hash,
                 "blind_material": blind,
             }
         )
@@ -517,6 +565,7 @@ def prepare_blind_packets(
     candidate_index = {
         item["candidate_id"]: {
             "candidate_id": item["candidate_id"],
+            "packet_id": item["material_hash"],
             "collector": item["collector"],
             "family": item.get("family"),
             "source_id": item.get("source_id"),
@@ -551,9 +600,8 @@ def prepare_blind_packets(
     }
 
     scorable_by_source = collections.Counter(i["source_id"] for i in loaded["scorable"])
-    packet_ids = {p["candidate_id"] for p in packets}
     packets_by_source = collections.Counter(
-        i["source_id"] for i in loaded["scorable"] if i["candidate_id"] in packet_ids
+        i["source_id"] for i in loaded["scorable"] if i["candidate_id"] in emitted_candidate_ids
     )
 
     triage_manifest = {
@@ -563,6 +611,7 @@ def prepare_blind_packets(
         "revision_binding_verified": loaded["revision_binding_verified"],
         "model": model,
         "prompt_version": p_ver,
+        "blind_packets_file": blind_path.name,
         "candidate_count": loaded["candidate_count"],
         "unique_url_count": loaded["unique_url_count"],
         "duplicate_count": loaded["duplicate_count"],
@@ -577,20 +626,21 @@ def prepare_blind_packets(
         "failed_or_partial_sources": loaded["failed_or_partial_sources"],
     }
 
-    _write_json(out / "input-receipt.json", input_receipt)
-    _write_json(out / "candidate-index.json", candidate_index)
-    _write_json(out / "triage-manifest.json", triage_manifest)
-    _write_jsonl(out / "blind-packets.jsonl", packets)
+    _write_json(internal_dir / "input-receipt.json", input_receipt)
+    _write_json(internal_dir / "candidate-index.json", candidate_index)
+    _write_json(internal_dir / "triage-manifest.json", triage_manifest)
+    _write_jsonl(blind_path, packets)
     return triage_manifest
 
 
 def load_scores_file(path: Path) -> dict[str, dict[int, dict[str, Any]]]:
-    """Load blind dual-pass scores from JSONL keyed by candidate_id or material_hash.
+    """Load blind dual-pass scores from JSONL keyed by packet_id, material_hash, or candidate_id.
 
     Supported line formats:
-      1. {"candidate_id": "...", "pass_index": 1, "content_type": "...", "axes": {...}}
+      1. {"packet_id": "...", "pass_index": 1, "content_type": "...", "axes": {...}}
       2. {"material_hash": "...", "pass_index": 1, "content_type": "...", "axes": {...}}
-      3. {"candidate_id": "...", "passes": [{"content_type": "...", "axes": {...}}, ...]}
+      3. {"candidate_id": "...", "pass_index": 1, "content_type": "...", "axes": {...}}
+      4. {"packet_id": "...", "passes": [{"content_type": "...", "axes": {...}}, ...]}
     """
     scores: dict[str, dict[int, dict[str, Any]]] = collections.defaultdict(dict)
     for lineno, raw in enumerate(Path(path).read_text(encoding="utf-8").splitlines(), 1):
@@ -598,9 +648,9 @@ def load_scores_file(path: Path) -> dict[str, dict[int, dict[str, Any]]]:
         if not line:
             continue
         obj = json.loads(line)
-        key = str(obj.get("candidate_id") or obj.get("material_hash") or "").strip()
+        key = str(obj.get("packet_id") or obj.get("material_hash") or obj.get("candidate_id") or "").strip()
         if not key:
-            raise ValueError(f"{path}:{lineno}: missing candidate_id or material_hash")
+            raise ValueError(f"{path}:{lineno}: missing packet_id, material_hash, or candidate_id")
         if "passes" in obj and isinstance(obj["passes"], list):
             for idx, entry in enumerate(obj["passes"], 1):
                 if not isinstance(entry, dict) or "content_type" not in entry or "axes" not in entry:
@@ -792,6 +842,8 @@ def run_pipeline(
     now: Optional[dt.datetime] = None,
 ) -> dict[str, Any]:
     """Run the full editorial pipeline: load pinned partitions -> blind dual-score -> 14d event group -> compose."""
+    if passes < 1:
+        raise ValueError(f"passes must be >= 1, got {passes}")
     loaded = load_pinned_candidates(
         root,
         revision,
@@ -818,9 +870,6 @@ def run_pipeline(
     elif scorer_mode != "none":
         raise ValueError(f"Unsupported scorer_mode: {scorer_mode!r}")
 
-    event_store = EventStore.load(events_store_path)
-    pruned_events = event_store.prune_older_than(run_now, days=prune_days)
-
     score_results: list[dict[str, Any]] = []
     understand_tier: list[dict[str, Any]] = []
     ingest_records: dict[str, dict[str, Any]] = {}
@@ -838,153 +887,198 @@ def run_pipeline(
 
     active_pair_judge = pair_judge or default_pair_judge
 
-    for item in loaded["scorable"]:
-        cid = item["candidate_id"]
-        m_hash = item["material_hash"]
-        scoring_view = _scoring_item_view(item)
-        tier = item["source_tier"]
-        sclass = item["source_class"]
+    with event_store_lock(events_store_path):
+        event_store = EventStore.load(events_store_path)
+        pruned_events = event_store.prune_older_than(run_now, days=prune_days)
 
-        is_cached = _has_cached_passes(receipts, model=model, prompt_version=p_ver, material_hash=m_hash, passes=passes)
+        for item in loaded["scorable"]:
+            cid = item["candidate_id"]
+            m_hash = item["material_hash"]
+            scoring_view = _scoring_item_view(item)
+            tier = item["source_tier"]
+            sclass = item["source_class"]
 
-        caller_for_item: Optional[Callable[[str, str, int], dict[str, Any]]] = None
-        if scorer_mode == "openai-compat":
-            if not is_cached and max_score_items is not None and scored_this_run >= max_score_items:
-                continue
-            caller_for_item = llm_caller
-        elif scorer_mode == "scores-file":
-            per_pass = file_scores.get(cid) or file_scores.get(m_hash)
-            if not is_cached and (not per_pass or any(pi not in per_pass for pi in range(1, passes + 1))):
-                # Candidate was not scored in scores-file and not cached -> keep explicitly unreviewed.
-                continue
+            is_cached = _has_cached_passes(receipts, model=model, prompt_version=p_ver, material_hash=m_hash, passes=passes)
 
-            def _make_file_caller(data: dict[int, dict[str, Any]]) -> Callable[[str, str, int], dict[str, Any]]:
-                def _call(_sys: str, _user: str, pass_idx: int) -> dict[str, Any]:
-                    return {"text": json.dumps(data[pass_idx], ensure_ascii=False)}
+            caller_for_item: Optional[Callable[[str, str, int], dict[str, Any]]] = None
+            if scorer_mode == "openai-compat":
+                if not is_cached and max_score_items is not None and scored_this_run >= max_score_items:
+                    continue
+                caller_for_item = llm_caller
+            elif scorer_mode == "scores-file":
+                per_pass = file_scores.get(m_hash) or file_scores.get(cid)
+                if not is_cached and (not per_pass or any(pi not in per_pass for pi in range(1, passes + 1))):
+                    # Candidate was not scored in scores-file and not cached -> keep explicitly unreviewed.
+                    continue
 
-                return _call
+                def _make_file_caller(data: dict[int, dict[str, Any]]) -> Callable[[str, str, int], dict[str, Any]]:
+                    def _call(_sys: str, _user: str, pass_idx: int) -> dict[str, Any]:
+                        return {"text": json.dumps(data[pass_idx], ensure_ascii=False)}
 
-            caller_for_item = _make_file_caller(per_pass or {})
-        else:  # scorer_mode == "none"
+                    return _call
+
+                caller_for_item = _make_file_caller(per_pass or {})
+            else:  # scorer_mode == "none"
+                if not is_cached:
+                    continue
+
+                def _cache_only_caller(_sys: str, _user: str, _pass_idx: int) -> dict[str, Any]:
+                    raise RuntimeError("cache_miss_in_none_mode")
+
+                caller_for_item = _cache_only_caller
+
+            assert caller_for_item is not None
+            try:
+                res: ScoreResult = score_item_dual(
+                    scoring_view,
+                    source_tier=tier,
+                    source_class=sclass,
+                    model=model,
+                    llm_caller=caller_for_item,
+                    receipts=receipts,
+                    prompt_path=prompt_path,
+                    passes=passes,
+                )
+            except BudgetExceededError:
+                budget_stopped = True
+                break
+
             if not is_cached:
+                scored_this_run += 1
+
+            scored_count += 1
+            reused_receipts_total += res.reused_receipts
+            bucket_counts[res.tier_bucket] += 1
+            score_results.append(res.to_dict())
+
+            if res.tier_bucket == "failed":
+                # Failed scoring stays unreviewed (never falsely marked rejected).
+                continue
+            if res.tier_bucket == "excluded":
+                decisions_by_id[cid] = {
+                    "candidate_id": cid,
+                    "disposition": "out_of_scope",
+                    "reason": "source_tier_excluded",
+                }
+                continue
+            if not res.selected_candidate:
+                decisions_by_id[cid] = {
+                    "candidate_id": cid,
+                    "disposition": "no_material_change",
+                    "reason": f"blind_score_below_threshold:avg={res.avg_score},threshold={res.threshold},bucket={res.tier_bucket}",
+                }
+                if res.tier_bucket == "understand":
+                    understand_tier.append(
+                        {
+                            "candidate_id": cid,
+                            "title": item.get("title"),
+                            "url": item.get("canonical_url") or item.get("url"),
+                            "source_id": item.get("source_id"),
+                            "source_tier": tier,
+                            "avg_score": res.avg_score,
+                            "threshold": res.threshold,
+                        }
+                    )
                 continue
 
-            def _cache_only_caller(_sys: str, _user: str, _pass_idx: int) -> dict[str, Any]:
-                raise RuntimeError("cache_miss_in_none_mode")
+            # Passing candidate -> ingest into 14-day rolling EventStore
+            event_item = dict(item)
+            event_item["avg_score"] = res.avg_score
+            event_item["pass_scores"] = res.pass_scores
+            event_item["pass_types"] = res.pass_types
+            event_item["content_type"] = res.pass_types[0] if res.pass_types else ""
+            ingest_res = event_store.ingest_item(event_item, now=run_now, pair_judge=active_pair_judge)
+            ingest_records[cid] = ingest_res
+            selected_items.append(event_item)
 
-            caller_for_item = _cache_only_caller
+        edition = event_store.compose_daily_edition(
+            edition_date=report_date,
+            now=run_now,
+            max_main=max_main,
+            max_briefs=max_briefs,
+            max_per_source=max_per_source,
+            cooldown_editions=cooldown_editions,
+            window_hours=window_hours,
+            record_history=record_history,
+        )
 
-        assert caller_for_item is not None
-        try:
-            res: ScoreResult = score_item_dual(
-                scoring_view,
-                source_tier=tier,
-                source_class=sclass,
-                model=model,
-                llm_caller=caller_for_item,
-                receipts=receipts,
-                prompt_path=prompt_path,
-                passes=passes,
+        if save_events:
+            event_store.save()
+
+    # Reconcile event-level decisions deterministically AFTER representative election & composition
+    # so re-runs are identical and an elected representative is never also marked duplicate.
+    shortlisted_entries = list(edition.get("main_stories") or []) + list(edition.get("briefs") or [])
+    shortlisted_by_cid: dict[str, dict[str, Any]] = {}
+    for bucket_label, entries in (
+        ("main_story", edition.get("main_stories") or []),
+        ("brief", edition.get("briefs") or []),
+    ):
+        for entry in entries:
+            rep = entry.get("representative") or {}
+            rcid = str(rep.get("candidate_id") or rep.get("id") or "")
+            if rcid:
+                shortlisted_by_cid[rcid] = {"bucket": bucket_label, "entry": entry}
+
+    suppressed_eids = {e["event_id"] for e in edition.get("suppressed_by_cooldown") or []}
+    shortlisted_decisions_template: list[dict[str, Any]] = []
+
+    for item in selected_items:
+        cid = item["candidate_id"]
+        ir = ingest_records[cid]
+        eid = ir["event_id"]
+        if cid in shortlisted_by_cid:
+            # Pending primary-source verification before becoming a verified `selected` receipt decision.
+            info = shortlisted_by_cid[cid]
+            rep = info["entry"]["representative"]
+            curl = str(rep.get("canonical_url") or rep.get("url") or "")
+            shortlisted_decisions_template.append(
+                {
+                    "candidate_id": cid,
+                    "event_id": eid,
+                    "slot": info["bucket"],
+                    "suggested_disposition": "selected",
+                    "evidence_urls": [curl] if curl else [],
+                    "reported_url": curl,
+                    "needs_original_date_verification": bool(rep.get("needs_original_date_verification")),
+                    "title": rep.get("title") or "",
+                }
             )
-        except BudgetExceededError:
-            budget_stopped = True
-            break
-
-        if not is_cached:
-            scored_this_run += 1
-
-        scored_count += 1
-        reused_receipts_total += res.reused_receipts
-        bucket_counts[res.tier_bucket] += 1
-        score_results.append(res.to_dict())
-
-        if res.tier_bucket == "failed":
-            # Failed scoring stays unreviewed (never falsely marked rejected).
             continue
-        if res.tier_bucket == "excluded":
-            decisions_by_id[cid] = {
-                "candidate_id": cid,
-                "disposition": "out_of_scope",
-                "reason": "source_tier_excluded",
-            }
-            continue
-        if not res.selected_candidate:
+        if eid in suppressed_eids:
             decisions_by_id[cid] = {
                 "candidate_id": cid,
                 "disposition": "no_material_change",
-                "reason": f"blind_score_below_threshold:avg={res.avg_score},threshold={res.threshold},bucket={res.tier_bucket}",
+                "event_id": eid,
+                "reason": f"event_cooldown_suppressed:{eid}",
             }
-            if res.tier_bucket == "understand":
-                understand_tier.append(
-                    {
-                        "candidate_id": cid,
-                        "title": item.get("title"),
-                        "url": item.get("canonical_url") or item.get("url"),
-                        "source_id": item.get("source_id"),
-                        "source_tier": tier,
-                        "avg_score": res.avg_score,
-                        "threshold": res.threshold,
-                    }
-                )
-            continue
-
-        # Passing candidate -> ingest into 14-day rolling EventStore
-        event_item = dict(item)
-        event_item["avg_score"] = res.avg_score
-        event_item["pass_scores"] = res.pass_scores
-        event_item["pass_types"] = res.pass_types
-        event_item["content_type"] = res.pass_types[0] if res.pass_types else ""
-        ingest_res = event_store.ingest_item(event_item, now=run_now, pair_judge=active_pair_judge)
-        ingest_records[cid] = ingest_res
-        selected_items.append(event_item)
-
-        if not ingest_res["admitted_to_curated"]:
-            rel = ingest_res["relation"]
-            if ingest_res["attached_as_roundup"]:
-                decisions_by_id[cid] = {
-                    "candidate_id": cid,
-                    "disposition": "duplicate",
-                    "event_id": ingest_res["event_id"],
-                    "reason": f"attached_as_roundup:{ingest_res['event_id']}",
-                }
-            elif rel == "SAME_OCCURRENCE":
-                decisions_by_id[cid] = {
-                    "candidate_id": cid,
-                    "disposition": "duplicate",
-                    "event_id": ingest_res["event_id"],
-                    "reason": f"same_occurrence_in_event:{ingest_res['event_id']}",
-                }
-
-    edition = event_store.compose_daily_edition(
-        edition_date=report_date,
-        now=run_now,
-        max_main=max_main,
-        max_briefs=max_briefs,
-        max_per_source=max_per_source,
-        cooldown_editions=cooldown_editions,
-        window_hours=window_hours,
-        record_history=record_history,
-    )
-
-    # Record cooldown-suppressed events transparently in decisions_draft
-    suppressed_eids = {e["event_id"] for e in edition.get("suppressed_by_cooldown") or []}
-    for item in selected_items:
-        cid = item["candidate_id"]
-        ir = ingest_records.get(cid)
-        if ir and ir["event_id"] in suppressed_eids and cid not in decisions_by_id:
+        elif ir.get("attached_as_roundup"):
             decisions_by_id[cid] = {
                 "candidate_id": cid,
                 "disposition": "duplicate",
-                "event_id": ir["event_id"],
-                "reason": f"event_cooldown_suppressed:{ir['event_id']}",
+                "event_id": eid,
+                "reason": f"attached_as_roundup:{eid}",
+            }
+        elif ir.get("relation") == "SAME_STORY" and not ir.get("has_new_info"):
+            decisions_by_id[cid] = {
+                "candidate_id": cid,
+                "disposition": "duplicate",
+                "event_id": eid,
+                "reason": f"same_story_no_new_info:{eid}",
+            }
+        else:
+            # Non-representative member collapsed into an active or overflow event.
+            decisions_by_id[cid] = {
+                "candidate_id": cid,
+                "disposition": "duplicate",
+                "event_id": eid,
+                "reason": f"same_occurrence_in_event:{eid}",
             }
 
-    if save_events:
-        event_store.save()
-
     decisions_draft = [decisions_by_id[k] for k in sorted(decisions_by_id)]
-    reviewed_count = sum(1 for d in decisions_draft if d["disposition"] != "unreviewed")
-    unreviewed_count = loaded["candidate_count"] - reviewed_count
+    decisions_draft_count = sum(1 for d in decisions_draft if d["disposition"] != "unreviewed")
+    pending_verification_count = len(shortlisted_decisions_template)
+    unreviewed_count = loaded["candidate_count"] - decisions_draft_count
+    unscored_count = max(0, unreviewed_count - pending_verification_count)
 
     plan = {
         "schema_version": bw.SCHEMA,
@@ -998,7 +1092,7 @@ def run_pipeline(
         "scorer_mode": scorer_mode,
         "model": model,
         "prompt_version": p_ver,
-        "events_store_path": str(events_store_path),
+        "events_store_name": Path(events_store_path).name,
         "events_pruned_count": pruned_events,
         "history_recorded": record_history,
         "inputs": loaded["inputs"],
@@ -1019,10 +1113,13 @@ def run_pipeline(
             "failed_count": bucket_counts["failed"],
             "reused_receipts": reused_receipts_total,
             "budget_stopped": budget_stopped,
-            "reviewed_in_draft_count": reviewed_count,
+            "decisions_draft_count": decisions_draft_count,
+            "pending_verification_count": pending_verification_count,
+            "unscored_count": unscored_count,
             "unreviewed_count": unreviewed_count,
         },
         "edition": edition,
+        "shortlisted_decisions_template": shortlisted_decisions_template,
         "understand_tier": sorted(understand_tier, key=lambda x: -(x.get("avg_score") or 0))[:25],
         "decisions_draft": decisions_draft,
     }
@@ -1031,6 +1128,36 @@ def run_pipeline(
     _write_json(out / "score-results.json", score_results)
     bw.atomic_write(out / "editorial-brief-plan.md", render_plan_markdown(plan).encode("utf-8"))
     return plan
+
+
+def build_receipt_decisions(
+    plan: dict[str, Any],
+    verified_decisions: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """Merge `plan['decisions_draft']` with verified shortlist decisions and reconcile `unreviewed_count`.
+
+    Guarantees zero duplicate `candidate_id`s and exact reconciliation with `brief_workflow.validate_record()`.
+    """
+    merged: dict[str, dict[str, Any]] = {
+        d["candidate_id"]: dict(d) for d in (plan.get("decisions_draft") or [])
+    }
+    for dec in verified_decisions:
+        cid = str(dec.get("candidate_id") or "").strip()
+        if not cid:
+            raise ValueError("Verified decision missing candidate_id")
+        merged[cid] = dict(dec)
+    decisions = [merged[k] for k in sorted(merged)]
+    reviewed = sum(1 for d in decisions if d.get("disposition") != "unreviewed")
+    total = int((plan.get("totals") or {}).get("candidate_count") or 0)
+    unreviewed = total - reviewed
+    if unreviewed < 0:
+        raise ValueError(f"Decision count ({reviewed}) exceeds candidate_count ({total})")
+    return {
+        "decisions": decisions,
+        "reviewed_count": reviewed,
+        "unreviewed_count": unreviewed,
+        "editorial_complete": unreviewed == 0,
+    }
 
 
 def extract_plan_source_entries(plan: dict[str, Any]) -> list[dict[str, Any]]:
@@ -1058,18 +1185,24 @@ def commit_delivered_edition(
     event_ids: list[str],
     now: Optional[dt.datetime] = None,
     prune_days: int = 14,
+    replace: bool = False,
+    allow_empty: bool = False,
 ) -> dict[str, Any]:
     """Persist verified delivered event_ids into EventStore.edition_history for 7-day cooldown."""
-    store = EventStore.load(events_store_path)
-    run_now = now or _default_now_for_date(edition_date)
-    pruned = store.prune_older_than(run_now, days=prune_days)
-    store.record_delivered_edition(edition_date, event_ids)
-    store.save()
+    cleaned = list(dict.fromkeys(str(eid).strip() for eid in event_ids if str(eid).strip()))
+    if not cleaned and not allow_empty:
+        raise ValueError("Refusing to commit empty event_ids (pass --plan, --event-id, or --allow-empty)")
+    with event_store_lock(events_store_path):
+        store = EventStore.load(events_store_path)
+        run_now = now or _default_now_for_date(edition_date)
+        pruned = store.prune_older_than(run_now, days=prune_days)
+        merged = store.record_delivered_edition(edition_date, cleaned, replace=replace)
+        store.save()
     return {
         "edition_date": edition_date,
-        "recorded_event_ids": list(dict.fromkeys(event_ids)),
+        "recorded_event_ids": merged,
         "events_pruned_count": pruned,
-        "events_store_path": str(events_store_path),
+        "events_store_name": Path(events_store_path).name,
     }
 
 
@@ -1090,6 +1223,7 @@ def _build_parser() -> argparse.ArgumentParser:
     p_prep.add_argument("--revision", required=True)
     p_prep.add_argument("--date", required=True)
     p_prep.add_argument("--out", type=Path, required=True)
+    p_prep.add_argument("--blind-out", type=Path, help="Isolated output path for blind-packets.jsonl (default: <out>/blind/blind-packets.jsonl).")
     p_prep.add_argument("--collectors", default="tech-ai,open-source")
     p_prep.add_argument("--receipts-db", type=Path)
     p_prep.add_argument("--model", default="agent-blind")
@@ -1128,6 +1262,7 @@ def _build_parser() -> argparse.ArgumentParser:
     p_run.add_argument("--prune-days", type=int, default=14)
     p_run.add_argument("--record-history", action="store_true", help="Record edition_history immediately (default waits for commit-edition).")
     p_run.add_argument("--no-save-events", action="store_true")
+    p_run.add_argument("--fail-on-budget", action="store_true", help="Exit 2 if scoring stops early on BudgetExceededError.")
     p_run.add_argument("--strategy-version", default="editorial-v1")
     p_run.add_argument("--source-policy", type=Path)
     p_run.add_argument("--exclude-tech-recent", action="store_true")
@@ -1135,18 +1270,22 @@ def _build_parser() -> argparse.ArgumentParser:
     # guard
     p_guard = sub.add_parser("guard", help="Audit a drafted brief Markdown file for slop and hallucinations.")
     p_guard.add_argument("--draft", type=Path, required=True)
-    p_guard.add_argument("--plan", type=Path, help="Optional editorial-brief-plan.json for extra source grounding.")
+    p_guard.add_argument("--plan", type=Path, help="Optional editorial-brief-plan.json (authoritative source grounding).")
+    p_guard.add_argument("--extra-sources", type=Path, help="Optional JSON list of extra verified primary-source entries.")
     p_guard.add_argument("--known-entity", action="append", default=[])
     p_guard.add_argument("--extra-plain-term", action="append", default=[])
     p_guard.add_argument("--period-label", default="Today's edition")
+    p_guard.add_argument("--require-summary", action="store_true", help="Fail if no Today in 90 seconds summary section is found.")
     p_guard.add_argument("--strict", action="store_true", help="Exit 1 if any guard check fails.")
 
     # commit-edition
     p_commit = sub.add_parser("commit-edition", help="Record verified delivered event_ids into EventStore after readback.")
     p_commit.add_argument("--events-store", type=Path, default=DEFAULT_STATE_DIR / "events.json")
     p_commit.add_argument("--date", required=True)
-    p_commit.add_argument("--plan", type=Path, help="Optional editorial-brief-plan.json to read edition.event_ids from.")
+    p_commit.add_argument("--plan", type=Path, help="Optional editorial-brief-plan.json to read edition.event_ids (main + briefs) from.")
     p_commit.add_argument("--event-id", action="append", default=[], help="Explicit delivered event_id (repeatable).")
+    p_commit.add_argument("--replace", action="store_true", help="Replace existing delivered event_ids for this date instead of unioning.")
+    p_commit.add_argument("--allow-empty", action="store_true", help="Explicitly allow recording an empty edition for this date.")
     p_commit.add_argument("--prune-days", type=int, default=14)
 
     return parser
@@ -1162,6 +1301,8 @@ def main(argv: Optional[list[str]] = None) -> int:
         return 0
 
     if args.command == "prepare-blind":
+        if args.passes < 1:
+            raise SystemExit("ERROR: --passes must be >= 1")
         collectors = tuple(c.strip() for c in args.collectors.split(",") if c.strip())
         overrides = load_source_policy_overrides(args.source_policy)
         res = prepare_blind_packets(
@@ -1169,6 +1310,7 @@ def main(argv: Optional[list[str]] = None) -> int:
             args.revision,
             args.date,
             args.out,
+            blind_out=args.blind_out,
             collectors=collectors,
             receipts_db=args.receipts_db,
             model=args.model,
@@ -1182,6 +1324,10 @@ def main(argv: Optional[list[str]] = None) -> int:
         return 0
 
     if args.command == "run":
+        if args.passes < 1:
+            raise SystemExit("ERROR: --passes must be >= 1")
+        if args.llm_pair_judge and args.scorer != "openai-compat":
+            raise SystemExit("ERROR: --llm-pair-judge requires --scorer openai-compat")
         collectors = tuple(c.strip() for c in args.collectors.split(",") if c.strip())
         overrides = load_source_policy_overrides(args.source_policy)
         llm_caller = None
@@ -1240,6 +1386,8 @@ def main(argv: Optional[list[str]] = None) -> int:
             "plan_md": str(Path(args.out) / "editorial-brief-plan.md"),
         }
         print(json.dumps(summary_out, ensure_ascii=False, indent=2))
+        if args.fail_on_budget and plan["totals"]["budget_stopped"]:
+            return 2
         return 0
 
     if args.command == "guard":
@@ -1247,13 +1395,19 @@ def main(argv: Optional[list[str]] = None) -> int:
         source_entries: list[dict[str, Any]] = []
         if args.plan:
             plan_data = json.loads(args.plan.read_text(encoding="utf-8"))
-            source_entries = extract_plan_source_entries(plan_data)
+            source_entries.extend(extract_plan_source_entries(plan_data))
+        if args.extra_sources:
+            extra_data = json.loads(args.extra_sources.read_text(encoding="utf-8"))
+            if not isinstance(extra_data, list):
+                raise SystemExit("ERROR: --extra-sources must contain a JSON array of source entries")
+            source_entries.extend(extra_data)
         report = audit_edition_markdown(
             draft_text,
-            source_entries=source_entries,
+            source_entries=source_entries if source_entries else None,
             known_entities=args.known_entity,
             extra_plain_terms=args.extra_plain_term,
             period_label=args.period_label,
+            require_summary=args.require_summary,
         )
         print(json.dumps(report, ensure_ascii=False, indent=2))
         if args.strict and not report["passed"]:
@@ -1265,12 +1419,17 @@ def main(argv: Optional[list[str]] = None) -> int:
         if args.plan:
             plan_data = json.loads(args.plan.read_text(encoding="utf-8"))
             event_ids.extend((plan_data.get("edition") or {}).get("event_ids") or [])
-        res = commit_delivered_edition(
-            events_store_path=args.events_store,
-            edition_date=args.date,
-            event_ids=event_ids,
-            prune_days=args.prune_days,
-        )
+        try:
+            res = commit_delivered_edition(
+                events_store_path=args.events_store,
+                edition_date=args.date,
+                event_ids=event_ids,
+                prune_days=args.prune_days,
+                replace=args.replace,
+                allow_empty=args.allow_empty,
+            )
+        except ValueError as exc:
+            raise SystemExit(f"ERROR: {exc}") from exc
         print(json.dumps(res, ensure_ascii=False, indent=2))
         return 0
 

@@ -5,7 +5,9 @@ Zero external databases: persists rolling state in one atomic JSON file.
 """
 from __future__ import annotations
 
+import contextlib
 import datetime as dt
+import fcntl
 import hashlib
 import json
 import math
@@ -14,7 +16,7 @@ import re
 import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Optional
+from typing import Any, Callable, Iterator, Optional
 
 RELATIONS = frozenset({"SAME_OCCURRENCE", "SAME_STORY", "UNRELATED", "ROUNDUP"})
 TIER_RANK = {"T1": 3, "T1_5": 2, "T2": 1, "EXCLUDE": 0}
@@ -24,6 +26,19 @@ STOPWORDS = frozenset({
     "about", "after", "under", "of", "in", "on", "to", "at", "by", "as",
     "is", "are", "was", "be", "an", "or", "it", "its", "new",
 })
+
+
+@contextlib.contextmanager
+def event_store_lock(path: Path) -> Iterator[None]:
+    """Advisory file lock around EventStore read-modify-write sequences."""
+    lock_path = Path(str(path) + ".lock")
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    with lock_path.open("a+", encoding="utf-8") as lock_file:
+        fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
 
 
 def _atomic_write_json(path: Path, payload: dict[str, Any]) -> None:
@@ -162,6 +177,9 @@ class EventStore:
         if not p.exists():
             return cls(path=p)
         data = json.loads(p.read_text(encoding="utf-8"))
+        schema = data.get("schema_version")
+        if schema is not None and schema != 1:
+            raise ValueError(f"Unsupported EventStore schema_version: {schema!r}")
         return cls(
             path=p,
             events=dict(data.get("events") or {}),
@@ -205,7 +223,8 @@ class EventStore:
         normalized_item["id"] = item_id
         now_iso = now.astimezone(dt.timezone.utc).isoformat().replace("+00:00", "Z")
 
-        # Idempotent retry guard: if this exact item id is already stored in an event, update in place.
+        # Idempotent retry guard: if this exact item id is already stored in an event,
+        # update mutable metadata in place and return its original deterministic classification.
         for eid, ev in self.events.items():
             for idx, existing_item in enumerate(ev.get("items", [])):
                 if str(existing_item.get("id") or "") == item_id:
@@ -218,12 +237,20 @@ class EventStore:
                     if active_items:
                         ev["representative_id"] = elect_representative(active_items)["id"]
                     ev["heat"] = compute_event_heat(ev, now=now)
+                    orig_rel = str(updated.get("relation_to_event") or "UNRELATED")
+                    orig_new = bool(updated.get("has_new_info", True))
+                    admitted = (
+                        orig_rel == "UNRELATED"
+                        or orig_new
+                        or (orig_rel == "SAME_OCCURRENCE" and updated.get("source_tier") == "T1")
+                    )
                     return {
                         "event_id": eid,
-                        "relation": "ALREADY_INGESTED",
-                        "has_new_info": False,
-                        "admitted_to_curated": False,
+                        "relation": orig_rel if orig_rel != "UNRELATED" else "NEW_EVENT",
+                        "has_new_info": orig_new,
+                        "admitted_to_curated": admitted,
                         "attached_as_roundup": False,
+                        "already_ingested": True,
                     }
             for r_item in ev.get("roundups", []):
                 if str(r_item.get("id") or "") == item_id:
@@ -233,6 +260,7 @@ class EventStore:
                         "has_new_info": False,
                         "admitted_to_curated": False,
                         "attached_as_roundup": True,
+                        "already_ingested": True,
                     }
 
         cutoff = now - dt.timedelta(days=14)
@@ -333,8 +361,11 @@ class EventStore:
         record_history: bool = True,
     ) -> dict[str, Any]:
         """Deterministically compose today's edition with 7-day cooldown and max-2-per-source cap."""
-        prior_editions = [ed for ed in self.edition_history if ed.get("edition_date") != edition_date]
-        recent_editions = prior_editions[-cooldown_editions:]
+        prior_editions = sorted(
+            (ed for ed in self.edition_history if ed.get("edition_date") != edition_date),
+            key=lambda ed: str(ed.get("edition_date") or ""),
+        )
+        recent_editions = prior_editions[-cooldown_editions:] if cooldown_editions > 0 else []
         previously_reported: set[str] = set()
         for ed in recent_editions:
             previously_reported.update(ed.get("event_ids") or [])
@@ -414,24 +445,42 @@ class EventStore:
 
         briefs = (overflow_briefs + brief_candidates)[:max_briefs]
 
+        main_event_ids = [e["event_id"] for e in main_stories]
+        brief_event_ids = [e["event_id"] for e in briefs]
+        all_event_ids = list(dict.fromkeys(main_event_ids + brief_event_ids))
+
         edition = {
             "edition_date": edition_date,
             "headline": main_stories[0] if main_stories else None,
             "highlights": main_stories[1:4],
             "main_stories": main_stories,
             "briefs": briefs,
-            "event_ids": [e["event_id"] for e in main_stories],
+            "main_event_ids": main_event_ids,
+            "brief_event_ids": brief_event_ids,
+            "event_ids": all_event_ids,
             "suppressed_by_cooldown": suppressed_by_cooldown,
         }
         if record_history:
-            updated = [ed for ed in self.edition_history if ed.get("edition_date") != edition_date]
-            updated.append({"edition_date": edition_date, "event_ids": edition["event_ids"]})
-            self.edition_history = updated
+            self.record_delivered_edition(edition_date, all_event_ids, replace=True)
         return edition
 
-    def record_delivered_edition(self, edition_date: str, event_ids: list[str]) -> None:
-        """Idempotently record verified delivered event_ids for 7-day cooldown enforcement."""
-        deduped = list(dict.fromkeys(str(eid) for eid in event_ids if str(eid).strip()))
+    def record_delivered_edition(
+        self,
+        edition_date: str,
+        event_ids: list[str],
+        *,
+        replace: bool = False,
+    ) -> list[str]:
+        """Idempotently record verified delivered event_ids (unioning by default) sorted by edition_date."""
+        incoming = [str(eid).strip() for eid in event_ids if str(eid).strip()]
+        existing: list[str] = []
+        if not replace:
+            for ed in self.edition_history:
+                if ed.get("edition_date") == edition_date:
+                    existing.extend(str(eid).strip() for eid in (ed.get("event_ids") or []) if str(eid).strip())
+        merged = list(dict.fromkeys(existing + incoming))
         updated = [ed for ed in self.edition_history if ed.get("edition_date") != edition_date]
-        updated.append({"edition_date": edition_date, "event_ids": deduped})
+        updated.append({"edition_date": edition_date, "event_ids": merged})
+        updated.sort(key=lambda ed: str(ed.get("edition_date") or ""))
         self.edition_history = updated
+        return merged

@@ -329,6 +329,8 @@ def score_item_dual(
     now: Optional[float] = None,
 ) -> ScoreResult:
     """Run independent blind dual-pass scoring with receipt caching and tier-threshold gating."""
+    if passes < 1:
+        raise ValueError(f"passes must be >= 1, got {passes}")
     item_id = str(item.get("candidate_id") or item.get("id") or item.get("url") or "unknown")
     prompt_text, p_ver = load_prompt_with_version(prompt_path)
     threshold = effective_threshold(source_tier, source_class)

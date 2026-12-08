@@ -227,17 +227,25 @@ def audit_edition_markdown(
     known_entities: Iterable[str] = (),
     extra_plain_terms: Iterable[str] = (),
     period_label: str = "Today's edition",
+    require_stories: bool = True,
+    require_summary: bool = False,
 ) -> dict[str, Any]:
-    """Audit a drafted Daily Brief Markdown edition for slop phrases, title grounding, and 90s summary grounding."""
+    """Audit a drafted Daily Brief Markdown edition for slop phrases, title grounding, and 90s summary grounding.
+
+    When `source_entries` is provided (e.g. from `--plan`), it is treated as the **authoritative**
+    grounding corpus for both story titles and the 90-second summary so an LLM cannot launder a
+    hallucinated entity or metric by repeating it in both its summary and body. When `source_entries`
+    is omitted, titles and summary are audited for internal consistency against the story bodies.
+    """
     body = markdown_text
     if body.startswith("---\n"):
         end_fm = body.find("\n---\n", 4)
         if end_fm != -1:
             body = body[end_fm + 5 :]
 
-    # Extract summary section (## Today in 90 seconds)
+    # Extract summary section (## heading OR bold/callout opening summary)
     summary_match = re.search(
-        r"^##\s+(?:Today in 90 seconds|In 90 seconds|In 30 seconds|30-second summary|Key points|Highlights|Summary)\s*\n+(.*?)(?=^##\s+|\Z)",
+        r"^(?:##\s+|>\s*\*\*|\*\*)(?:The\s+)?(?:Today in 90 seconds|In 90 seconds|90-second (?:brief|overview)|In 30 seconds|30-second summary|Key points|Highlights|Summary)\**\s*\n+(.*?)(?=^##\s+|\Z)",
         body,
         re.M | re.S | re.I,
     )
@@ -257,14 +265,15 @@ def audit_edition_markdown(
         story_entries.append({"title": title, "summary": story_body, "body": story_body})
 
     extra_sources = list(source_entries or [])
-    extra_corpus = "\n".join(
+    authoritative_mode = len(extra_sources) > 0
+    authoritative_corpus = "\n".join(
         f"{e.get('title') or ''}\n{e.get('summary') or ''}\n{e.get('body') or ''}\n{e.get('source_name') or ''}"
         for e in extra_sources
     )
 
     title_checks: list[dict[str, Any]] = []
     for story in story_entries:
-        grounding_corpus = f"{story['body']}\n{extra_corpus}" if extra_corpus else story["body"]
+        grounding_corpus = authoritative_corpus if authoritative_mode else story["body"]
         res = check_title_grounding(
             story["title"],
             grounding_corpus,
@@ -275,28 +284,37 @@ def audit_edition_markdown(
 
     failed_titles = [tc for tc in title_checks if not tc["passed"]]
 
-    combined_entries = story_entries + extra_sources
+    summary_corpus_entries = extra_sources if authoritative_mode else story_entries
     summary_check: Optional[dict[str, Any]] = None
     if summary_text:
-        fallback = deterministic_period_lead_en(period_label, story_entries or extra_sources)
+        fallback = deterministic_period_lead_en(period_label, extra_sources or story_entries)
         summary_check = verify_period_summary(
             summary_text,
-            combined_entries,
+            summary_corpus_entries,
             fallback_template=fallback,
             known_entities=known_entities,
             extra_plain_terms=extra_plain_terms,
             ignore_sentence_starters=True,
         )
 
+    structural_errors: list[str] = []
+    if require_stories and not story_entries:
+        structural_errors.append("no_story_headings_found:expected_h3_stories")
+    if require_summary and not summary_text:
+        structural_errors.append("missing_summary_section:expected_today_in_90_seconds")
+
     slop_phrases = sorted(set(find_slop_phrases(_strip_markdown_inline(body))))
     passed = (
-        not slop_phrases
+        not structural_errors
+        and not slop_phrases
         and not failed_titles
         and (summary_check is None or bool(summary_check["accepted"]))
     )
     return {
         "passed": passed,
+        "authoritative_source_grounding": authoritative_mode,
         "story_count": len(story_entries),
+        "structural_errors": structural_errors,
         "slop_phrases": slop_phrases,
         "summary_check": summary_check,
         "title_checks": title_checks,

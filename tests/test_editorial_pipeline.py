@@ -41,7 +41,9 @@ from editorial.guard import (
     verify_period_summary,
 )
 from editorial.pipeline import (
+    build_receipt_decisions,
     commit_delivered_edition,
+    extract_plan_source_entries,
     main as pipeline_main,
     prepare_blind_packets,
     run_pipeline,
@@ -447,10 +449,11 @@ class TestEditorialPipelineWiring(unittest.TestCase):
             self.assertEqual(ev["items"][0]["published_at"], "")  # never fabricated!
             self.assertGreater(ev["heat"], 0.9)
 
-            # Re-ingesting the same candidate_id is idempotent (no duplicate entry)
+            # Re-ingesting the same candidate_id is idempotent (no duplicate entry) and keeps original relation
             r2 = store.ingest_item({**item, "avg_score": 86}, now=now)
             self.assertEqual(r2["event_id"], r1["event_id"])
-            self.assertEqual(r2["relation"], "ALREADY_INGESTED")
+            self.assertEqual(r2["relation"], "NEW_EVENT")
+            self.assertTrue(r2["already_ingested"])
             self.assertEqual(len(store.events[r1["event_id"]]["items"]), 1)
             self.assertEqual(store.events[r1["event_id"]]["items"][0]["avg_score"], 86)
 
@@ -551,9 +554,14 @@ class TestEditorialPipelineWiring(unittest.TestCase):
             self.assertEqual(triage["prefiltered_count"], 3)  # 1 duplicate + 1 after_cutoff + 1 older_context
             self.assertEqual(triage["blind_packets_emitted"], triage["scorable_count"])
 
+            # Blind directory must be strictly isolated from internal source/tier metadata
+            blind_dir = out_dir / "blind"
+            self.assertEqual([p.name for p in blind_dir.iterdir()], ["blind-packets.jsonl"])
+            self.assertTrue((out_dir / "internal" / "candidate-index.json").exists())
+
             packets = [
                 json.loads(line)
-                for line in (out_dir / "blind-packets.jsonl").read_text(encoding="utf-8").splitlines()
+                for line in (blind_dir / "blind-packets.jsonl").read_text(encoding="utf-8").splitlines()
                 if line.strip()
             ]
             # First packet must be T1 ai-labs (anthropic), NOT arxiv firehose; hf-blog title-only must be included
@@ -561,8 +569,11 @@ class TestEditorialPipelineWiring(unittest.TestCase):
             self.assertEqual(titles[0], "Acme releases OpenKernel 4.0 deterministic sandbox")
             self.assertIn("Harness Adapters for All, Now!", titles)
             self.assertEqual(titles[-1][:8], "Preprint")
-            # Strict blind contract: zero source metadata leaked into blind packets
+            # Strict blind contract: opaque packet_id only, zero source/collector metadata leaked
             for pkt in packets:
+                self.assertEqual(set(pkt.keys()), {"packet_id", "blind_material"})
+                self.assertNotIn("tech-ai:", pkt["packet_id"])
+                self.assertNotIn("open-source:", pkt["packet_id"])
                 bm = pkt["blind_material"]
                 self.assertEqual(set(bm.keys()), {"title", "published_at", "body"})
                 self.assertNotIn("source_tier", pkt)
@@ -632,16 +643,16 @@ class TestEditorialPipelineWiring(unittest.TestCase):
             receipts_path = tmp_path / "receipts.sqlite"
             sha = _init_pinned_state_repo(state_dir, tech_items, oss_items)
 
-            # Prepare blind packets and write a mixed-format scores JSONL
+            # Prepare blind packets and write a mixed-format scores JSONL (packet_id + candidate_id)
             prepare_blind_packets(state_dir, sha, "2026-12-08", out_day1)
-            index = json.loads((out_day1 / "candidate-index.json").read_text(encoding="utf-8"))
-            by_title = {v["title"]: k for k, v in index.items()}
+            index = json.loads((out_day1 / "internal" / "candidate-index.json").read_text(encoding="utf-8"))
+            by_title = {v["title"]: v for v in index.values()}
 
             scores_path = tmp_path / "scores.jsonl"
             score_rows = [
-                # Both passes in one line for T1 OpenKernel (avg 80 >= 60 -> selected)
+                # Both passes in one line keyed by opaque blind packet_id for T1 OpenKernel (avg 80 >= 60 -> selected)
                 {
-                    "candidate_id": by_title["Acme releases OpenKernel 4.0 deterministic sandbox"],
+                    "packet_id": by_title["Acme releases OpenKernel 4.0 deterministic sandbox"]["packet_id"],
                     "passes": [
                         {"content_type": "product_launch", "axes": {"sig": 8, "nov": 8, "cred": 8, "reson": 8, "act": 8}},
                         {"content_type": "product_launch", "axes": {"sig": 8, "nov": 8, "cred": 8, "reson": 8, "act": 8}},
@@ -649,20 +660,20 @@ class TestEditorialPipelineWiring(unittest.TestCase):
                 },
                 # Separate pass_index lines for T2 rewrite (avg 80 >= 76 -> selected, collapses into T1 event!)
                 {
-                    "candidate_id": by_title["Acme releases OpenKernel 4.0 deterministic sandbox runtime"],
+                    "packet_id": by_title["Acme releases OpenKernel 4.0 deterministic sandbox runtime"]["packet_id"],
                     "pass_index": 1,
                     "content_type": "product_launch",
                     "axes": {"sig": 8, "nov": 8, "cred": 8, "reson": 8, "act": 8},
                 },
                 {
-                    "candidate_id": by_title["Acme releases OpenKernel 4.0 deterministic sandbox runtime"],
+                    "packet_id": by_title["Acme releases OpenKernel 4.0 deterministic sandbox runtime"]["packet_id"],
                     "pass_index": 2,
                     "content_type": "product_launch",
                     "axes": {"sig": 8, "nov": 8, "cred": 8, "reson": 8, "act": 8},
                 },
                 # Roundup (avg 80 >= 76 -> attached as roundup, NOT standalone event)
                 {
-                    "candidate_id": by_title["Weekly Digest: Acme OpenKernel 4.0 deterministic sandbox and 9 other links"],
+                    "candidate_id": by_title["Weekly Digest: Acme OpenKernel 4.0 deterministic sandbox and 9 other links"]["candidate_id"],
                     "passes": [
                         {"content_type": "industry_event", "axes": {"sig": 8, "nov": 8, "cred": 8, "reson": 8, "act": 8}},
                         {"content_type": "industry_event", "axes": {"sig": 8, "nov": 8, "cred": 8, "reson": 8, "act": 8}},
@@ -670,7 +681,7 @@ class TestEditorialPipelineWiring(unittest.TestCase):
                 },
                 # Low-scoring T2 item (avg 60 < 76 -> understand tier -> no_material_change)
                 {
-                    "candidate_id": by_title["Minor CSS button tweak"],
+                    "packet_id": by_title["Minor CSS button tweak"]["packet_id"],
                     "passes": [
                         {"content_type": "tool_or_prompt", "axes": {"sig": 6, "nov": 6, "cred": 6, "reson": 6, "act": 6}},
                         {"content_type": "tool_or_prompt", "axes": {"sig": 6, "nov": 6, "cred": 6, "reson": 6, "act": 6}},
@@ -678,7 +689,7 @@ class TestEditorialPipelineWiring(unittest.TestCase):
                 },
                 # OSS MFlashKV (avg 80 >= 76 -> selected)
                 {
-                    "candidate_id": by_title["MiniMax-AI/MFlashKV"],
+                    "packet_id": by_title["MiniMax-AI/MFlashKV"]["packet_id"],
                     "passes": [
                         {"content_type": "tool_or_prompt", "axes": {"sig": 8, "nov": 8, "cred": 8, "reson": 8, "act": 8}},
                         {"content_type": "tool_or_prompt", "axes": {"sig": 8, "nov": 8, "cred": 8, "reson": 8, "act": 8}},
@@ -705,22 +716,27 @@ class TestEditorialPipelineWiring(unittest.TestCase):
             self.assertIn("anthropic", reps)
             self.assertIn("new-repositories", reps)
             self.assertEqual(reps["anthropic"]["distinct_source_count"], 2)  # T1 + T2 rewrite
+            self.assertEqual(plan["totals"]["unscored_count"], 0)
+            self.assertEqual(plan["totals"]["pending_verification_count"], 2)
+            self.assertEqual(plan["totals"]["unreviewed_count"], 2)
             self.assertTrue((out_day1 / "editorial-brief-plan.md").exists())
+            self.assertNotIn("/", plan["events_store_name"])
 
-            # Decisions draft reconciles strictly with brief_workflow.validate_record()
-            final_decisions = list(plan["decisions_draft"])
-            for entry in main_stories:
-                rep = entry["representative"]
-                final_decisions.append(
-                    {
-                        "candidate_id": rep["candidate_id"],
-                        "disposition": "selected",
-                        "event_id": entry["event_id"],
-                        "evidence_urls": [rep["canonical_url"]],
-                        "reported_url": rep["canonical_url"],
-                        "reason": "Primary source verified.",
-                    }
-                )
+            # Merging verified selections via build_receipt_decisions reconciles 100% with validate_record()
+            verified_selections = [
+                {
+                    "candidate_id": tpl["candidate_id"],
+                    "disposition": "selected",
+                    "event_id": tpl["event_id"],
+                    "evidence_urls": tpl["evidence_urls"],
+                    "reported_url": tpl["reported_url"],
+                    "reason": "Primary source verified.",
+                }
+                for tpl in plan["shortlisted_decisions_template"]
+            ]
+            reconciled = build_receipt_decisions(plan, verified_selections)
+            self.assertEqual(reconciled["unreviewed_count"], 0)
+            self.assertTrue(reconciled["editorial_complete"])
             receipt = {
                 "schema_version": 1,
                 "run_id": "daily_20261208_0400",
@@ -731,14 +747,14 @@ class TestEditorialPipelineWiring(unittest.TestCase):
                 "strategy_version": "editorial-v1",
                 "input_revision": sha,
                 "candidate_count": plan["totals"]["candidate_count"],
-                "decisions": final_decisions,
-                "unreviewed_count": 0,
-                "editorial_complete": True,
+                "decisions": reconciled["decisions"],
+                "unreviewed_count": reconciled["unreviewed_count"],
+                "editorial_complete": reconciled["editorial_complete"],
                 "delivery_verified": False,
             }
             bw.validate_record(receipt, known_ids=set(index.keys()))
 
-            # Re-running same day with --scorer none reuses cached receipts (0 new calls) and stays idempotent
+            # Re-running same day with --scorer none reuses cached receipts AND preserves exact decisions_draft + unreviewed_count
             plan_retry = run_pipeline(
                 root=state_dir,
                 revision=sha,
@@ -750,6 +766,8 @@ class TestEditorialPipelineWiring(unittest.TestCase):
             )
             self.assertEqual(plan_retry["totals"]["reused_receipts"], 10)
             self.assertEqual(plan_retry["edition"]["event_ids"], plan["edition"]["event_ids"])
+            self.assertEqual(plan_retry["decisions_draft"], plan["decisions_draft"])
+            self.assertEqual(plan_retry["totals"]["unreviewed_count"], plan["totals"]["unreviewed_count"])
 
             # Default record_history=False did NOT suppress events yet; commit-edition records delivery!
             commit_delivered_edition(
@@ -771,6 +789,9 @@ class TestEditorialPipelineWiring(unittest.TestCase):
             )
             self.assertEqual(plan_day2["edition"]["main_stories"], [])
             self.assertEqual(len(plan_day2["edition"]["suppressed_by_cooldown"]), 2)
+            self.assertTrue(
+                all(d["disposition"] == "no_material_change" for d in plan_day2["decisions_draft"] if "event_cooldown_suppressed" in d["reason"])
+            )
 
     def test_pipeline_budget_breaker_preserves_unreviewed_accounting(self) -> None:
         tech_items = [
@@ -890,16 +911,147 @@ MiniMax released MFlashKV, a C++17 SSD-backed sparse attention KV cache transpor
             with self.assertRaises(ValueError):
                 sync_state_repo(repo="owner/repo", dest=dest, revision="shortsha")
 
-            # Simulate already-cloned repo with mocked git calls to verify exact SHA pin
+            # Simulate already-cloned repo with mocked git calls to verify exact SHA pin & remote matching
             (dest / ".git").mkdir(parents=True)
             sha = "a" * 40
             with mock.patch("editorial.pipeline.subprocess.run") as m_run, mock.patch(
-                "editorial.pipeline.subprocess.check_output", return_value=sha + "\n"
+                "editorial.pipeline.subprocess.check_output",
+                side_effect=["https://github.com/owner/state-repo.git\n", sha + "\n"],
             ):
                 m_run.return_value = subprocess.CompletedProcess(args=[], returncode=0)
                 res = sync_state_repo(repo="owner/state-repo", dest=dest, revision=sha)
             self.assertEqual(res["revision"], sha)
             self.assertEqual(res["repo"], "owner/state-repo")
+
+            # Mismatched origin URL must fail closed
+            with mock.patch(
+                "editorial.pipeline.subprocess.check_output",
+                return_value="https://github.com/someone-else/other-repo.git\n",
+            ):
+                with self.assertRaises(ValueError):
+                    sync_state_repo(repo="owner/state-repo", dest=dest, revision=sha)
+
+    def test_brief_cooldown_union_commit_and_date_sorted_history(self) -> None:
+        now = dt.datetime(2026, 12, 8, 0, 0, tzinfo=dt.timezone.utc)
+        with tempfile.TemporaryDirectory() as tmp:
+            events_path = Path(tmp) / "events.json"
+            store = EventStore.load(events_path)
+            stories = [
+                ("e1", "Rust 1.93 ships async iterators", "Zero-cost async iterators in std."),
+                ("e2", "PostgreSQL 19 adds parallel vacuum", "Faster NVMe vacuuming."),
+                ("e3", "WebGPU compute ships in Safari 20", "Cross-browser GPU shaders."),
+            ]
+            for sid, title, summary in stories:
+                store.ingest_item(
+                    {
+                        "id": sid,
+                        "source_id": f"src-{sid}",
+                        "source_tier": "T1",
+                        "title": title,
+                        "summary": summary,
+                        "avg_score": 85,
+                        "published_at": "2026-12-07T18:00:00Z",
+                    },
+                    now=now,
+                )
+            ed1 = store.compose_daily_edition(edition_date="2026-12-08", now=now, max_main=1, max_briefs=2, record_history=False)
+            self.assertEqual(len(ed1["main_stories"]), 1)
+            self.assertEqual(len(ed1["briefs"]), 2)
+            # event_ids includes BOTH main stories and briefs so delivered briefs enter cooldown!
+            self.assertEqual(len(ed1["event_ids"]), 3)
+            store.save()
+
+            # Bare commit-edition with empty event_ids must fail closed (never wipe history)
+            with self.assertRaises(ValueError):
+                commit_delivered_edition(events_store_path=events_path, edition_date="2026-12-08", event_ids=[])
+
+            # Commit main first, then union brief ids incrementally (must NOT overwrite main)
+            commit_delivered_edition(events_store_path=events_path, edition_date="2026-12-08", event_ids=ed1["main_event_ids"])
+            merged = commit_delivered_edition(events_store_path=events_path, edition_date="2026-12-08", event_ids=ed1["brief_event_ids"])
+            self.assertEqual(set(merged["recorded_event_ids"]), set(ed1["event_ids"]))
+
+            # Backfilling an older edition must NOT distort date-sorted cooldown window
+            commit_delivered_edition(events_store_path=events_path, edition_date="2026-11-01", event_ids=["evt_ancient"])
+
+            reloaded = EventStore.load(events_path)
+            self.assertEqual([h["edition_date"] for h in reloaded.edition_history], ["2026-11-01", "2026-12-08"])
+            ed2 = reloaded.compose_daily_edition(
+                edition_date="2026-12-09",
+                now=now + dt.timedelta(hours=24),
+                cooldown_editions=1,
+                window_hours=72.0,
+                record_history=False,
+            )
+            self.assertEqual(ed2["main_stories"], [])
+            self.assertEqual(len(ed2["suppressed_by_cooldown"]), 3)
+
+    def test_guard_authoritative_plan_catches_laundered_hallucination_and_bad_headings(self) -> None:
+        plan = {
+            "edition": {
+                "main_stories": [
+                    {
+                        "representative": {
+                            "title": "Acme releases OpenKernel 4.0 deterministic sandbox",
+                            "summary": "Acme ships OpenKernel 4.0 for Linux and macOS with 42% lower latency.",
+                            "source_name": "Acme Blog",
+                        }
+                    }
+                ],
+                "briefs": [],
+            }
+        }
+        # LLM hallucinates "NVIDIA Blackwell" in BOTH the summary AND the story body!
+        laundered_md = """## Today in 90 seconds
+
+- **Acme shipped OpenKernel 4.0 with NVIDIA Blackwell support.** Latency dropped 42% on Linux and macOS.
+
+## Tech & AI
+
+### Acme ships OpenKernel 4.0 with NVIDIA Blackwell support
+
+Acme released OpenKernel 4.0 for Linux and macOS, cutting latency 42% and adding NVIDIA Blackwell support.
+"""
+        plan_sources = extract_plan_source_entries(plan)
+        # Authoritative plan grounding MUST catch NVIDIA/Blackwell even though body repeated it!
+        res = audit_edition_markdown(laundered_md, source_entries=plan_sources)
+        self.assertFalse(res["passed"])
+        self.assertTrue(res["authoritative_source_grounding"])
+        self.assertTrue(res["summary_check"]["used_fallback"])
+        self.assertTrue(any("NVIDIA" in v for v in res["summary_check"]["violations"]))
+        self.assertEqual(len(res["failed_titles"]), 1)
+        self.assertIn("NVIDIA", res["failed_titles"][0]["ungrounded_entities"])
+
+        # Formatting bypass (stories rendered as ## instead of ###) must fail closed
+        no_h3_md = "## Story One\n\nSome text without any h3 story headings.\n"
+        bad_struct = audit_edition_markdown(no_h3_md)
+        self.assertFalse(bad_struct["passed"])
+        self.assertIn("no_story_headings_found:expected_h3_stories", bad_struct["structural_errors"])
+
+    def test_cli_validates_passes_and_llm_pair_judge(self) -> None:
+        with self.assertRaises(SystemExit):
+            pipeline_main(
+                [
+                    "run",
+                    "--root", ".",
+                    "--revision", "a" * 40,
+                    "--date", "2026-12-08",
+                    "--out", "/tmp/unused",
+                    "--scorer", "none",
+                    "--passes", "0",
+                ]
+            )
+        with self.assertRaises(SystemExit):
+            pipeline_main(
+                [
+                    "run",
+                    "--root", ".",
+                    "--revision", "a" * 40,
+                    "--date", "2026-12-08",
+                    "--out", "/tmp/unused",
+                    "--scorer", "none",
+                    "--llm-pair-judge",
+                ]
+            )
 
 
 if __name__ == "__main__":
