@@ -340,7 +340,6 @@ def load_pinned_candidates(
 
     prefiltered: list[dict[str, Any]] = []
     scorable: list[dict[str, Any]] = []
-    skipped_recent_tech: list[dict[str, Any]] = []
 
     for item in all_candidates:
         item.pop("_collector_order", None)
@@ -390,7 +389,6 @@ def load_pinned_candidates(
                     "reason": "outside_tech_news_window",
                 }
             )
-            skipped_recent_tech.append(item)
             continue
         scorable.append(item)
 
@@ -412,7 +410,6 @@ def load_pinned_candidates(
         "time_counts": dict(collections.Counter(i["time_class"] for i in all_candidates)),
         "all_candidates": all_candidates,
         "prefiltered_decisions": prefiltered,
-        "skipped_recent_tech": skipped_recent_tech,
         "scorable": prioritized,
     }
 
@@ -807,6 +804,24 @@ def render_plan_markdown(plan: dict[str, Any]) -> str:
             )
         lines.append("")
 
+    lines.append("## Receipt & Cooldown Handoff")
+    lines.append("")
+    lines.append(
+        f"- Draft decisions already recorded: `{t.get('decisions_draft_count', 0)}` · "
+        f"Pending verification: `{t.get('pending_verification_count', 0)}` · "
+        f"Unscored: `{t.get('unscored_count', 0)}` · "
+        f"Current `unreviewed_count`: `{t.get('unreviewed_count', 0)}`"
+    )
+    lines.append(
+        "- Merge verified shortlist decisions into receipt fields via: "
+        "`python3 editorial/pipeline.py receipt-decisions --plan editorial-brief-plan.json --verified <verified.json>`"
+    )
+    lines.append(
+        "- After independent delivery readback succeeds, commit only verified published event IDs via: "
+        "`python3 editorial/pipeline.py commit-edition --date YYYY-MM-DD --receipt <receipt.json>`"
+    )
+    lines.append("")
+
     return "\n".join(lines)
 
 
@@ -886,107 +901,112 @@ def run_pipeline(
     scored_this_run = 0
 
     active_pair_judge = pair_judge or default_pair_judge
+    passing_items: list[dict[str, Any]] = []
+
+    # Run blind dual-pass scoring OUTSIDE event_store_lock so network LLM calls never block commit-edition.
+    for item in loaded["scorable"]:
+        cid = item["candidate_id"]
+        m_hash = item["material_hash"]
+        scoring_view = _scoring_item_view(item)
+        tier = item["source_tier"]
+        sclass = item["source_class"]
+
+        is_cached = _has_cached_passes(receipts, model=model, prompt_version=p_ver, material_hash=m_hash, passes=passes)
+
+        caller_for_item: Optional[Callable[[str, str, int], dict[str, Any]]] = None
+        if scorer_mode == "openai-compat":
+            if not is_cached and max_score_items is not None and scored_this_run >= max_score_items:
+                continue
+            caller_for_item = llm_caller
+        elif scorer_mode == "scores-file":
+            per_pass = file_scores.get(m_hash) or file_scores.get(cid)
+            if not is_cached and (not per_pass or any(pi not in per_pass for pi in range(1, passes + 1))):
+                # Candidate was not scored in scores-file and not cached -> keep explicitly unreviewed.
+                continue
+
+            def _make_file_caller(data: dict[int, dict[str, Any]]) -> Callable[[str, str, int], dict[str, Any]]:
+                def _call(_sys: str, _user: str, pass_idx: int) -> dict[str, Any]:
+                    return {"text": json.dumps(data[pass_idx], ensure_ascii=False)}
+
+                return _call
+
+            caller_for_item = _make_file_caller(per_pass or {})
+        else:  # scorer_mode == "none"
+            if not is_cached:
+                continue
+
+            def _cache_only_caller(_sys: str, _user: str, _pass_idx: int) -> dict[str, Any]:
+                raise RuntimeError("cache_miss_in_none_mode")
+
+            caller_for_item = _cache_only_caller
+
+        assert caller_for_item is not None
+        try:
+            res: ScoreResult = score_item_dual(
+                scoring_view,
+                source_tier=tier,
+                source_class=sclass,
+                model=model,
+                llm_caller=caller_for_item,
+                receipts=receipts,
+                prompt_path=prompt_path,
+                passes=passes,
+            )
+        except BudgetExceededError:
+            budget_stopped = True
+            break
+
+        if not is_cached:
+            scored_this_run += 1
+
+        scored_count += 1
+        reused_receipts_total += res.reused_receipts
+        bucket_counts[res.tier_bucket] += 1
+        score_results.append(res.to_dict())
+
+        if res.tier_bucket == "failed":
+            # Failed scoring stays unreviewed (never falsely marked rejected).
+            continue
+        if res.tier_bucket == "excluded":
+            decisions_by_id[cid] = {
+                "candidate_id": cid,
+                "disposition": "out_of_scope",
+                "reason": "source_tier_excluded",
+            }
+            continue
+        if not res.selected_candidate:
+            decisions_by_id[cid] = {
+                "candidate_id": cid,
+                "disposition": "no_material_change",
+                "reason": f"blind_score_below_threshold:avg={res.avg_score},threshold={res.threshold},bucket={res.tier_bucket}",
+            }
+            if res.tier_bucket == "understand":
+                understand_tier.append(
+                    {
+                        "candidate_id": cid,
+                        "title": item.get("title"),
+                        "url": item.get("canonical_url") or item.get("url"),
+                        "source_id": item.get("source_id"),
+                        "source_tier": tier,
+                        "avg_score": res.avg_score,
+                        "threshold": res.threshold,
+                    }
+                )
+            continue
+
+        event_item = dict(item)
+        event_item["avg_score"] = res.avg_score
+        event_item["pass_scores"] = res.pass_scores
+        event_item["pass_types"] = res.pass_types
+        event_item["content_type"] = res.pass_types[0] if res.pass_types else ""
+        passing_items.append(event_item)
 
     with event_store_lock(events_store_path):
         event_store = EventStore.load(events_store_path)
         pruned_events = event_store.prune_older_than(run_now, days=prune_days)
 
-        for item in loaded["scorable"]:
-            cid = item["candidate_id"]
-            m_hash = item["material_hash"]
-            scoring_view = _scoring_item_view(item)
-            tier = item["source_tier"]
-            sclass = item["source_class"]
-
-            is_cached = _has_cached_passes(receipts, model=model, prompt_version=p_ver, material_hash=m_hash, passes=passes)
-
-            caller_for_item: Optional[Callable[[str, str, int], dict[str, Any]]] = None
-            if scorer_mode == "openai-compat":
-                if not is_cached and max_score_items is not None and scored_this_run >= max_score_items:
-                    continue
-                caller_for_item = llm_caller
-            elif scorer_mode == "scores-file":
-                per_pass = file_scores.get(m_hash) or file_scores.get(cid)
-                if not is_cached and (not per_pass or any(pi not in per_pass for pi in range(1, passes + 1))):
-                    # Candidate was not scored in scores-file and not cached -> keep explicitly unreviewed.
-                    continue
-
-                def _make_file_caller(data: dict[int, dict[str, Any]]) -> Callable[[str, str, int], dict[str, Any]]:
-                    def _call(_sys: str, _user: str, pass_idx: int) -> dict[str, Any]:
-                        return {"text": json.dumps(data[pass_idx], ensure_ascii=False)}
-
-                    return _call
-
-                caller_for_item = _make_file_caller(per_pass or {})
-            else:  # scorer_mode == "none"
-                if not is_cached:
-                    continue
-
-                def _cache_only_caller(_sys: str, _user: str, _pass_idx: int) -> dict[str, Any]:
-                    raise RuntimeError("cache_miss_in_none_mode")
-
-                caller_for_item = _cache_only_caller
-
-            assert caller_for_item is not None
-            try:
-                res: ScoreResult = score_item_dual(
-                    scoring_view,
-                    source_tier=tier,
-                    source_class=sclass,
-                    model=model,
-                    llm_caller=caller_for_item,
-                    receipts=receipts,
-                    prompt_path=prompt_path,
-                    passes=passes,
-                )
-            except BudgetExceededError:
-                budget_stopped = True
-                break
-
-            if not is_cached:
-                scored_this_run += 1
-
-            scored_count += 1
-            reused_receipts_total += res.reused_receipts
-            bucket_counts[res.tier_bucket] += 1
-            score_results.append(res.to_dict())
-
-            if res.tier_bucket == "failed":
-                # Failed scoring stays unreviewed (never falsely marked rejected).
-                continue
-            if res.tier_bucket == "excluded":
-                decisions_by_id[cid] = {
-                    "candidate_id": cid,
-                    "disposition": "out_of_scope",
-                    "reason": "source_tier_excluded",
-                }
-                continue
-            if not res.selected_candidate:
-                decisions_by_id[cid] = {
-                    "candidate_id": cid,
-                    "disposition": "no_material_change",
-                    "reason": f"blind_score_below_threshold:avg={res.avg_score},threshold={res.threshold},bucket={res.tier_bucket}",
-                }
-                if res.tier_bucket == "understand":
-                    understand_tier.append(
-                        {
-                            "candidate_id": cid,
-                            "title": item.get("title"),
-                            "url": item.get("canonical_url") or item.get("url"),
-                            "source_id": item.get("source_id"),
-                            "source_tier": tier,
-                            "avg_score": res.avg_score,
-                            "threshold": res.threshold,
-                        }
-                    )
-                continue
-
-            # Passing candidate -> ingest into 14-day rolling EventStore
-            event_item = dict(item)
-            event_item["avg_score"] = res.avg_score
-            event_item["pass_scores"] = res.pass_scores
-            event_item["pass_types"] = res.pass_types
-            event_item["content_type"] = res.pass_types[0] if res.pass_types else ""
+        for event_item in passing_items:
+            cid = event_item["candidate_id"]
             ingest_res = event_store.ingest_item(event_item, now=run_now, pair_judge=active_pair_judge)
             ingest_records[cid] = ingest_res
             selected_items.append(event_item)
@@ -1007,7 +1027,6 @@ def run_pipeline(
 
     # Reconcile event-level decisions deterministically AFTER representative election & composition
     # so re-runs are identical and an elected representative is never also marked duplicate.
-    shortlisted_entries = list(edition.get("main_stories") or []) + list(edition.get("briefs") or [])
     shortlisted_by_cid: dict[str, dict[str, Any]] = {}
     for bucket_label, entries in (
         ("main_story", edition.get("main_stories") or []),
@@ -1152,11 +1171,19 @@ def build_receipt_decisions(
     unreviewed = total - reviewed
     if unreviewed < 0:
         raise ValueError(f"Decision count ({reviewed}) exceeds candidate_count ({total})")
+    selected_event_ids = list(
+        dict.fromkeys(
+            str(d["event_id"]).strip()
+            for d in decisions
+            if d.get("disposition") == "selected" and str(d.get("event_id") or "").strip()
+        )
+    )
     return {
         "decisions": decisions,
         "reviewed_count": reviewed,
         "unreviewed_count": unreviewed,
         "editorial_complete": unreviewed == 0,
+        "selected_event_ids": selected_event_ids,
     }
 
 
@@ -1278,10 +1305,20 @@ def _build_parser() -> argparse.ArgumentParser:
     p_guard.add_argument("--require-summary", action="store_true", help="Fail if no Today in 90 seconds summary section is found.")
     p_guard.add_argument("--strict", action="store_true", help="Exit 1 if any guard check fails.")
 
+    # receipt-decisions
+    p_rec = sub.add_parser(
+        "receipt-decisions",
+        help="Merge plan decisions_draft with verified shortlist decisions and compute reconciled unreviewed_count.",
+    )
+    p_rec.add_argument("--plan", type=Path, required=True)
+    p_rec.add_argument("--verified", type=Path, required=True, help="JSON array (or object with 'decisions') of verified shortlist decisions.")
+    p_rec.add_argument("--out", type=Path, help="Optional file path to write reconciled JSON output.")
+
     # commit-edition
     p_commit = sub.add_parser("commit-edition", help="Record verified delivered event_ids into EventStore after readback.")
     p_commit.add_argument("--events-store", type=Path, default=DEFAULT_STATE_DIR / "events.json")
     p_commit.add_argument("--date", required=True)
+    p_commit.add_argument("--receipt", type=Path, help="Verified receipt or receipt-decisions JSON (extracts only selected event_ids).")
     p_commit.add_argument("--plan", type=Path, help="Optional editorial-brief-plan.json to read edition.event_ids (main + briefs) from.")
     p_commit.add_argument("--event-id", action="append", default=[], help="Explicit delivered event_id (repeatable).")
     p_commit.add_argument("--replace", action="store_true", help="Replace existing delivered event_ids for this date instead of unioning.")
@@ -1392,18 +1429,20 @@ def main(argv: Optional[list[str]] = None) -> int:
 
     if args.command == "guard":
         draft_text = args.draft.read_text(encoding="utf-8")
-        source_entries: list[dict[str, Any]] = []
-        if args.plan:
-            plan_data = json.loads(args.plan.read_text(encoding="utf-8"))
-            source_entries.extend(extract_plan_source_entries(plan_data))
-        if args.extra_sources:
-            extra_data = json.loads(args.extra_sources.read_text(encoding="utf-8"))
-            if not isinstance(extra_data, list):
-                raise SystemExit("ERROR: --extra-sources must contain a JSON array of source entries")
-            source_entries.extend(extra_data)
+        source_entries: Optional[list[dict[str, Any]]] = None
+        if args.plan or args.extra_sources:
+            source_entries = []
+            if args.plan:
+                plan_data = json.loads(args.plan.read_text(encoding="utf-8"))
+                source_entries.extend(extract_plan_source_entries(plan_data))
+            if args.extra_sources:
+                extra_data = json.loads(args.extra_sources.read_text(encoding="utf-8"))
+                if not isinstance(extra_data, list):
+                    raise SystemExit("ERROR: --extra-sources must contain a JSON array of source entries")
+                source_entries.extend(extra_data)
         report = audit_edition_markdown(
             draft_text,
-            source_entries=source_entries if source_entries else None,
+            source_entries=source_entries,
             known_entities=args.known_entity,
             extra_plain_terms=args.extra_plain_term,
             period_label=args.period_label,
@@ -1414,8 +1453,31 @@ def main(argv: Optional[list[str]] = None) -> int:
             return 1
         return 0
 
+    if args.command == "receipt-decisions":
+        plan_data = json.loads(args.plan.read_text(encoding="utf-8"))
+        verified_raw = json.loads(args.verified.read_text(encoding="utf-8"))
+        if isinstance(verified_raw, dict) and isinstance(verified_raw.get("decisions"), list):
+            verified_list = verified_raw["decisions"]
+        elif isinstance(verified_raw, list):
+            verified_list = verified_raw
+        else:
+            raise SystemExit("ERROR: --verified must contain a JSON array or an object with a 'decisions' array")
+        reconciled = build_receipt_decisions(plan_data, verified_list)
+        if args.out:
+            _write_json(args.out, reconciled)
+        print(json.dumps(reconciled, ensure_ascii=False, indent=2))
+        return 0
+
     if args.command == "commit-edition":
         event_ids: list[str] = list(args.event_id or [])
+        if args.receipt:
+            rec_data = json.loads(args.receipt.read_text(encoding="utf-8"))
+            if isinstance(rec_data.get("selected_event_ids"), list):
+                event_ids.extend(rec_data["selected_event_ids"])
+            else:
+                for dec in rec_data.get("decisions") or []:
+                    if dec.get("disposition") == "selected" and dec.get("event_id"):
+                        event_ids.append(str(dec["event_id"]))
         if args.plan:
             plan_data = json.loads(args.plan.read_text(encoding="utf-8"))
             event_ids.extend((plan_data.get("edition") or {}).get("event_ids") or [])

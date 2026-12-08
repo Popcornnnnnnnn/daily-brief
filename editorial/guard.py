@@ -264,8 +264,8 @@ def audit_edition_markdown(
         story_body = _strip_markdown_inline(body[start_pos:end_pos]).strip()
         story_entries.append({"title": title, "summary": story_body, "body": story_body})
 
+    authoritative_mode = source_entries is not None
     extra_sources = list(source_entries or [])
-    authoritative_mode = len(extra_sources) > 0
     authoritative_corpus = "\n".join(
         f"{e.get('title') or ''}\n{e.get('summary') or ''}\n{e.get('body') or ''}\n{e.get('source_name') or ''}"
         for e in extra_sources

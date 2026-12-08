@@ -1027,6 +1027,100 @@ Acme released OpenKernel 4.0 for Linux and macOS, cutting latency 42% and adding
         self.assertFalse(bad_struct["passed"])
         self.assertIn("no_story_headings_found:expected_h3_stories", bad_struct["structural_errors"])
 
+        # Empty plan passed to guard --plan MUST remain authoritative (never degrade to body grounding!)
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            empty_plan = tmp_path / "empty-plan.json"
+            draft_path = tmp_path / "draft.md"
+            no_summary_path = tmp_path / "no-summary.md"
+            empty_plan.write_text(json.dumps({"edition": {"main_stories": [], "briefs": []}}), encoding="utf-8")
+            draft_path.write_text(laundered_md, encoding="utf-8")
+            no_summary_path.write_text("## Tech & AI\n\n### Acme ships OpenKernel 4.0\n\nAcme ships OpenKernel 4.0.\n", encoding="utf-8")
+
+            buf_empty = io.StringIO()
+            with redirect_stdout(buf_empty):
+                rc_empty = pipeline_main(["guard", "--draft", str(draft_path), "--plan", str(empty_plan), "--strict"])
+            self.assertEqual(rc_empty, 1)
+            empty_res = json.loads(buf_empty.getvalue())
+            self.assertTrue(empty_res["authoritative_source_grounding"])
+            self.assertFalse(empty_res["passed"])
+
+            buf_nosum = io.StringIO()
+            with redirect_stdout(buf_nosum):
+                rc_nosum = pipeline_main(["guard", "--draft", str(no_summary_path), "--require-summary", "--strict"])
+            self.assertEqual(rc_nosum, 1)
+            self.assertIn("missing_summary_section:expected_today_in_90_seconds", json.loads(buf_nosum.getvalue())["structural_errors"])
+
+    def test_receipt_decisions_cli_and_receipt_driven_commit_edition(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            events_path = tmp_path / "events.json"
+            plan_path = tmp_path / "plan.json"
+            verified_path = tmp_path / "verified.json"
+            reconciled_path = tmp_path / "reconciled.json"
+
+            now = dt.datetime(2026, 12, 8, 0, 0, tzinfo=dt.timezone.utc)
+            store = EventStore.load(events_path)
+            r1 = store.ingest_item(
+                {"id": "c1", "source_id": "s1", "source_tier": "T1", "title": "Rust 1.94 stabilizes async closures", "summary": "Borrow checker improvements for async traits.", "avg_score": 88, "published_at": "2026-12-07T18:00:00Z"},
+                now=now,
+            )
+            r2 = store.ingest_item(
+                {"id": "c2", "source_id": "s2", "source_tier": "T1", "title": "PostgreSQL 19 adds parallel vacuum", "summary": "NVMe sequential scan throughput jumps.", "avg_score": 82, "published_at": "2026-12-07T18:00:00Z"},
+                now=now,
+            )
+            self.assertNotEqual(r1["event_id"], r2["event_id"])
+            store.save()
+
+            plan_obj = {
+                "totals": {"candidate_count": 3},
+                "decisions_draft": [
+                    {"candidate_id": "c3", "disposition": "no_material_change", "reason": "blind_score_below_threshold:avg=40,threshold=76,bucket=browse"}
+                ],
+                "edition": {"event_ids": [r1["event_id"], r2["event_id"]]},
+            }
+            plan_path.write_text(json.dumps(plan_obj), encoding="utf-8")
+            # Editor verifies and publishes ONLY c1, dropping c2 as out_of_scope
+            verified_obj = [
+                {
+                    "candidate_id": "c1",
+                    "disposition": "selected",
+                    "event_id": r1["event_id"],
+                    "evidence_urls": ["https://example.org/story-1"],
+                    "reported_url": "https://example.org/story-1",
+                    "reason": "Verified primary source.",
+                },
+                {
+                    "candidate_id": "c2",
+                    "disposition": "out_of_scope",
+                    "event_id": r2["event_id"],
+                    "reason": "Dropped after primary-source verification.",
+                },
+            ]
+            verified_path.write_text(json.dumps(verified_obj), encoding="utf-8")
+
+            buf_rec = io.StringIO()
+            with redirect_stdout(buf_rec):
+                rc_rec = pipeline_main(
+                    ["receipt-decisions", "--plan", str(plan_path), "--verified", str(verified_path), "--out", str(reconciled_path)]
+                )
+            self.assertEqual(rc_rec, 0)
+            rec_out = json.loads(buf_rec.getvalue())
+            self.assertEqual(rec_out["unreviewed_count"], 0)
+            self.assertTrue(rec_out["editorial_complete"])
+            self.assertEqual(rec_out["selected_event_ids"], [r1["event_id"]])
+
+            # commit-edition --receipt commits ONLY r1 (published), NOT dropped r2!
+            buf_com = io.StringIO()
+            with redirect_stdout(buf_com):
+                rc_com = pipeline_main(
+                    ["commit-edition", "--events-store", str(events_path), "--date", "2026-12-08", "--receipt", str(reconciled_path)]
+                )
+            self.assertEqual(rc_com, 0)
+            com_out = json.loads(buf_com.getvalue())
+            self.assertEqual(com_out["recorded_event_ids"], [r1["event_id"]])
+            self.assertNotIn(r2["event_id"], com_out["recorded_event_ids"])
+
     def test_cli_validates_passes_and_llm_pair_judge(self) -> None:
         with self.assertRaises(SystemExit):
             pipeline_main(

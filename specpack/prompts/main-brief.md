@@ -41,8 +41,8 @@ Generate today's **Daily AI & Developer Brief** at `04:00 <YOUR_TIMEZONE>`.
 
 ## Step 4 — Guard, Publish, Read Back & Record Receipt
 
-1. Run `python3 editorial/pipeline.py guard --draft <DRAFT_MD> --plan <WORK_DIR>/editorial-brief-plan.json --strict` to catch AI-slop clichés, ungrounded story titles, and hallucinated entities or numbers in `Today in 90 seconds` before publishing.
+1. Run `python3 editorial/pipeline.py guard --draft <DRAFT_MD> --plan <WORK_DIR>/editorial-brief-plan.json --require-summary --strict` (optionally adding `--extra-sources <EXTRA_SOURCES_JSON>` for verified watchlist/external stories) to catch AI-slop clichés, ungrounded story titles, and hallucinated entities or numbers in `Today in 90 seconds` before publishing.
 2. Write the edition to `<YOUR_DESTINATION>` (and/or export Markdown to `editions/YYYY-MM-DD.md`).
 3. Read back the published output independently to verify complete body, valid dates, working links, and media before marking `delivery_verified: true`.
-4. Record delivered `event_ids` into the 14-day `EventStore` via `python3 editorial/pipeline.py commit-edition --events-store <EVENTS_JSON> --date YYYY-MM-DD --plan <WORK_DIR>/editorial-brief-plan.json` so the 7-day cooldown suppresses only verified published events.
-5. Write one immutable editorial receipt under `brief-workflow/records/YYYY-MM-DD/<RUN_ID>.json` using `collectors/brief_workflow.py` and validate it before finishing.
+4. Merge your verified shortlist decisions with `editorial-brief-plan.json` via `python3 editorial/pipeline.py receipt-decisions --plan <WORK_DIR>/editorial-brief-plan.json --verified <VERIFIED_JSON> --out <WORK_DIR>/reconciled-decisions.json`, then write one immutable editorial receipt under `brief-workflow/records/YYYY-MM-DD/<RUN_ID>.json` using `collectors/brief_workflow.py` and validate it before finishing.
+5. Record ONLY the verified published `event_ids` into the 14-day `EventStore` via `python3 editorial/pipeline.py commit-edition --events-store <EVENTS_JSON> --date YYYY-MM-DD --receipt <WORK_DIR>/reconciled-decisions.json` (pass `--replace` only when correcting a mis-recorded date) so the 7-day cooldown suppresses only verified published events.
