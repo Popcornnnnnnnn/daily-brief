@@ -12,11 +12,11 @@ Generate today's **Daily AI & Developer Brief** at `04:00 <YOUR_TIMEZONE>`.
 - Recent open-source discovery & catch-up: look back `7` days (or `14` days for important missed releases), clearly stating actual release/discovery dates.
 - Goal: open with **Today in 90 seconds** (3–4 high-signal takeaways), followed by full, evidence-backed reporting with no artificial item cap that drops important news.
 
-## Step 1 — Read Reproducible Collector Inputs
+## Step 1 — Read Reproducible Collector Inputs & Run the Editorial Pipeline
 
-1. Resolve the current `main` commit of `<YOUR_STATE_REPO>` and record the full 40-character SHA.
-2. Read `brief-workflow/inputs/tech-ai/manifest.json` and `brief-workflow/inputs/open-source/manifest.json` at that exact commit.
-3. Read partition `0001` of each family first before expanding high-volume families. Verify item counts and Git blob SHAs against the manifest. Keep unread partitions explicitly accounted as `unreviewed`.
+1. Pin the current `main` commit of `<YOUR_STATE_REPO>` and check it out locally via `python3 editorial/pipeline.py sync-state --repo <YOUR_STATE_REPO> --dest <STATE_DIR>` (recording the full 40-character SHA).
+2. Run `python3 editorial/pipeline.py prepare-blind --root <STATE_DIR> --revision <SHA> --date YYYY-MM-DD --out <WORK_DIR>` to hash-verify **all** partitions of `tech-ai` and `open-source`, deduplicate cross-collector canonical URLs, classify timestamps, and emit isolated opaque blind scoring packets (`<WORK_DIR>/blind/blind-packets.jsonl`, keyed only by `packet_id`).
+3. Score blind packets with two independent passes (either via `--scorer openai-compat` when an endpoint is configured, or by scoring `<WORK_DIR>/blind/blind-packets.jsonl` per `specpack/prompts/selection-score.md` and passing `--scorer scores-file --scores-file <SCORES_JSONL>`) and run `python3 editorial/pipeline.py run --root <STATE_DIR> --revision <SHA> --date YYYY-MM-DD --out <WORK_DIR> --events-store <EVENTS_JSON> --receipts-db <RECEIPTS_SQLITE>` to apply tier thresholds, 14-day event grouping, representative election, event heat, 7-day cooldown, and max-2-per-source composition. Keep any unscored items explicitly accounted as `unreviewed`.
 4. Never trust `first_seen_at` or `sitemap` `<lastmod>` as publication time — verify the original source page before placing an item inside the 24-hour news window.
 
 ## Step 2 — Editorial Verification & Deduplication
@@ -39,8 +39,10 @@ Generate today's **Daily AI & Developer Brief** at `04:00 <YOUR_TIMEZONE>`.
 - `# Worth opening`: curated short list of primary links.
 - `# Coverage note`: exact collector/discovery coverage limits.
 
-## Step 4 — Publish, Read Back & Record Receipt
+## Step 4 — Guard, Publish, Read Back & Record Receipt
 
-1. Write the edition to `<YOUR_DESTINATION>` (and/or export Markdown to `editions/YYYY-MM-DD.md`).
-2. Read back the published output independently to verify complete body, valid dates, working links, and media before marking `delivery_verified: true`.
-3. Write one immutable editorial receipt under `brief-workflow/records/YYYY-MM-DD/<RUN_ID>.json` using `collectors/brief_workflow.py` and validate it before finishing.
+1. Run `python3 editorial/pipeline.py guard --draft <DRAFT_MD> --plan <WORK_DIR>/editorial-brief-plan.json --require-summary --strict` (optionally adding `--extra-sources <EXTRA_SOURCES_JSON>` for verified watchlist/external stories) to catch AI-slop clichés, ungrounded story titles, and hallucinated entities or numbers in `Today in 90 seconds` before publishing.
+2. Write the edition to `<YOUR_DESTINATION>` (and/or export Markdown to `editions/YYYY-MM-DD.md`).
+3. Read back the published output independently to verify complete body, valid dates, working links, and media before marking `delivery_verified: true`.
+4. Merge your verified shortlist decisions with `editorial-brief-plan.json` via `python3 editorial/pipeline.py receipt-decisions --plan <WORK_DIR>/editorial-brief-plan.json --verified <VERIFIED_JSON> --out <WORK_DIR>/reconciled-decisions.json`, then write one immutable editorial receipt under `brief-workflow/records/YYYY-MM-DD/<RUN_ID>.json` using `collectors/brief_workflow.py` and validate it before finishing.
+5. Record ONLY the verified published `event_ids` into the 14-day `EventStore` via `python3 editorial/pipeline.py commit-edition --events-store <EVENTS_JSON> --date YYYY-MM-DD --receipt <WORK_DIR>/reconciled-decisions.json` (pass `--replace` only when correcting a mis-recorded date) so the 7-day cooldown suppresses only verified published events.

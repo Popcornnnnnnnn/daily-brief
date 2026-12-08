@@ -5,7 +5,9 @@ Zero external databases: persists rolling state in one atomic JSON file.
 """
 from __future__ import annotations
 
+import contextlib
 import datetime as dt
+import fcntl
 import hashlib
 import json
 import math
@@ -14,7 +16,7 @@ import re
 import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Optional
+from typing import Any, Callable, Iterator, Optional
 
 RELATIONS = frozenset({"SAME_OCCURRENCE", "SAME_STORY", "UNRELATED", "ROUNDUP"})
 TIER_RANK = {"T1": 3, "T1_5": 2, "T2": 1, "EXCLUDE": 0}
@@ -24,6 +26,19 @@ STOPWORDS = frozenset({
     "about", "after", "under", "of", "in", "on", "to", "at", "by", "as",
     "is", "are", "was", "be", "an", "or", "it", "its", "new",
 })
+
+
+@contextlib.contextmanager
+def event_store_lock(path: Path) -> Iterator[None]:
+    """Advisory file lock around EventStore read-modify-write sequences."""
+    lock_path = Path(str(path) + ".lock")
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    with lock_path.open("a+", encoding="utf-8") as lock_file:
+        fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
 
 
 def _atomic_write_json(path: Path, payload: dict[str, Any]) -> None:
@@ -128,10 +143,15 @@ def compute_event_heat(
         if item.get("withdrawn"):
             continue
         sid = str(item.get("source_id") or item.get("source_name") or item.get("id"))
-        pub_raw = item.get("published_at")
+        # Fall back to ingested_at ONLY for heat activity when published_at is absent
+        # (never mutates published_at; undated items still require primary-source verification).
+        pub_raw = item.get("published_at") or item.get("ingested_at")
         if not pub_raw:
             continue
-        age_h = max(0.0, (now - _parse_iso(str(pub_raw))).total_seconds() / 3600.0)
+        try:
+            age_h = max(0.0, (now - _parse_iso(str(pub_raw))).total_seconds() / 3600.0)
+        except ValueError:
+            continue
         if age_h > window_hours:
             continue
         if sid not in per_source_age or age_h < per_source_age[sid]:
@@ -157,6 +177,9 @@ class EventStore:
         if not p.exists():
             return cls(path=p)
         data = json.loads(p.read_text(encoding="utf-8"))
+        schema = data.get("schema_version")
+        if schema is not None and schema != 1:
+            raise ValueError(f"Unsupported EventStore schema_version: {schema!r}")
         return cls(
             path=p,
             events=dict(data.get("events") or {}),
@@ -193,6 +216,53 @@ class EventStore:
 
         Returns {"event_id", "relation", "has_new_info", "admitted_to_curated", "attached_as_roundup"}.
         """
+        item_id = str(item.get("id") or item.get("candidate_id") or "").strip()
+        if not item_id:
+            raise ValueError("Item must include a non-empty 'id' or 'candidate_id'")
+        normalized_item = dict(item)
+        normalized_item["id"] = item_id
+        now_iso = now.astimezone(dt.timezone.utc).isoformat().replace("+00:00", "Z")
+
+        # Idempotent retry guard: if this exact item id is already stored in an event,
+        # update mutable metadata in place and return its original deterministic classification.
+        for eid, ev in self.events.items():
+            for idx, existing_item in enumerate(ev.get("items", [])):
+                if str(existing_item.get("id") or "") == item_id:
+                    updated = dict(existing_item)
+                    for k, v in normalized_item.items():
+                        if k not in ("relation_to_event", "has_new_info", "ingested_at"):
+                            updated[k] = v
+                    ev["items"][idx] = updated
+                    active_items = [x for x in ev["items"] if not x.get("withdrawn")]
+                    if active_items:
+                        ev["representative_id"] = elect_representative(active_items)["id"]
+                    ev["heat"] = compute_event_heat(ev, now=now)
+                    orig_rel = str(updated.get("relation_to_event") or "UNRELATED")
+                    orig_new = bool(updated.get("has_new_info", True))
+                    admitted = (
+                        orig_rel == "UNRELATED"
+                        or orig_new
+                        or (orig_rel == "SAME_OCCURRENCE" and updated.get("source_tier") == "T1")
+                    )
+                    return {
+                        "event_id": eid,
+                        "relation": orig_rel if orig_rel != "UNRELATED" else "NEW_EVENT",
+                        "has_new_info": orig_new,
+                        "admitted_to_curated": admitted,
+                        "attached_as_roundup": False,
+                        "already_ingested": True,
+                    }
+            for r_item in ev.get("roundups", []):
+                if str(r_item.get("id") or "") == item_id:
+                    return {
+                        "event_id": eid,
+                        "relation": "ROUNDUP",
+                        "has_new_info": False,
+                        "admitted_to_curated": False,
+                        "attached_as_roundup": True,
+                        "already_ingested": True,
+                    }
+
         cutoff = now - dt.timedelta(days=14)
         # Recall top candidates within 14-day window
         scored_candidates: list[tuple[float, str, dict[str, Any]]] = []
@@ -203,7 +273,7 @@ class EventStore:
             if not active_items:
                 continue
             rep = elect_representative(active_items)
-            sim = lexical_similarity(item, rep)
+            sim = lexical_similarity(normalized_item, rep)
             if sim >= recall_threshold:
                 scored_candidates.append((sim, eid, rep))
 
@@ -214,14 +284,14 @@ class EventStore:
         has_new_info = True
 
         for _sim, eid, rep in scored_candidates[:5]:
-            verdict = pair_judge(item, rep)
+            verdict = pair_judge(normalized_item, rep)
             rel = str(verdict.get("relation") or "UNRELATED")
             conf = float(verdict.get("confidence") or 0.0)
             if rel not in RELATIONS:
                 continue
             if rel == "ROUNDUP" and conf >= min_confidence:
                 # Roundups never form standalone events; attach as secondary reference only.
-                self.events[eid].setdefault("roundups", []).append(item)
+                self.events[eid].setdefault("roundups", []).append(normalized_item)
                 return {
                     "event_id": eid,
                     "relation": "ROUNDUP",
@@ -235,8 +305,7 @@ class EventStore:
                 has_new_info = bool(verdict.get("has_new_info", rel == "SAME_STORY"))
                 break
 
-        now_iso = now.astimezone(dt.timezone.utc).isoformat().replace("+00:00", "Z")
-        item_record = dict(item)
+        item_record = dict(normalized_item)
         item_record["relation_to_event"] = matched_rel
         item_record["has_new_info"] = has_new_info
         item_record["ingested_at"] = now_iso
@@ -248,7 +317,7 @@ class EventStore:
             ev["representative_id"] = elect_representative([x for x in ev["items"] if not x.get("withdrawn")])["id"]
             ev["heat"] = compute_event_heat(ev, now=now)
             # Duplicate restatement without new info stays in event group, not re-admitted as new curated headline
-            admitted = has_new_info or (matched_rel == "SAME_OCCURRENCE" and item.get("source_tier") == "T1")
+            admitted = has_new_info or (matched_rel == "SAME_OCCURRENCE" and normalized_item.get("source_tier") == "T1")
             return {
                 "event_id": matched_eid,
                 "relation": matched_rel,
@@ -258,7 +327,7 @@ class EventStore:
             }
 
         # Create new standalone event
-        seed = f"{item.get('id')}|{item.get('title')}|{now_iso}".encode("utf-8")
+        seed = f"{item_record.get('id')}|{item_record.get('title')}|{now_iso}".encode("utf-8")
         eid = "evt_" + hashlib.sha256(seed).hexdigest()[:12]
         ev = {
             "event_id": eid,
@@ -288,25 +357,30 @@ class EventStore:
         max_briefs: int = 10,
         max_per_source: int = 2,
         cooldown_editions: int = 7,
+        window_hours: float = 48.0,
         record_history: bool = True,
     ) -> dict[str, Any]:
         """Deterministically compose today's edition with 7-day cooldown and max-2-per-source cap."""
-        prior_editions = [ed for ed in self.edition_history if ed.get("edition_date") != edition_date]
-        recent_editions = prior_editions[-cooldown_editions:]
+        prior_editions = sorted(
+            (ed for ed in self.edition_history if ed.get("edition_date") != edition_date),
+            key=lambda ed: str(ed.get("edition_date") or ""),
+        )
+        recent_editions = prior_editions[-cooldown_editions:] if cooldown_editions > 0 else []
         previously_reported: set[str] = set()
         for ed in recent_editions:
             previously_reported.update(ed.get("event_ids") or [])
 
         candidates: list[dict[str, Any]] = []
         brief_candidates: list[dict[str, Any]] = []
+        suppressed_by_cooldown: list[dict[str, Any]] = []
 
         for eid, ev in self.events.items():
             active = [x for x in ev["items"] if not x.get("withdrawn")]
             if not active:
                 continue
             rep = elect_representative(active)
-            heat = compute_event_heat(ev, now=now)
-            # Only consider events active in the last 48h
+            heat = compute_event_heat(ev, now=now, window_hours=window_hours)
+            # Only consider events active in the configured heat window
             if heat <= 0.0:
                 continue
             distinct_sources = {str(x.get("source_id") or x.get("id")) for x in active}
@@ -347,12 +421,15 @@ class EventStore:
                     candidates.append(entry)
                 elif new_developments:
                     brief_candidates.append(entry)
-                # Else: already reported with no new development -> skip
+                else:
+                    # Already reported with no new development -> skip and record transparently
+                    suppressed_by_cooldown.append(entry)
             else:
                 candidates.append(entry)
 
         candidates.sort(key=lambda e: (-e["rank_score"], e["event_id"]))
         brief_candidates.sort(key=lambda e: (-e["rank_score"], e["event_id"]))
+        suppressed_by_cooldown.sort(key=lambda e: (-e["rank_score"], e["event_id"]))
 
         main_stories: list[dict[str, Any]] = []
         overflow_briefs: list[dict[str, Any]] = []
@@ -368,16 +445,42 @@ class EventStore:
 
         briefs = (overflow_briefs + brief_candidates)[:max_briefs]
 
+        main_event_ids = [e["event_id"] for e in main_stories]
+        brief_event_ids = [e["event_id"] for e in briefs]
+        all_event_ids = list(dict.fromkeys(main_event_ids + brief_event_ids))
+
         edition = {
             "edition_date": edition_date,
             "headline": main_stories[0] if main_stories else None,
             "highlights": main_stories[1:4],
             "main_stories": main_stories,
             "briefs": briefs,
-            "event_ids": [e["event_id"] for e in main_stories],
+            "main_event_ids": main_event_ids,
+            "brief_event_ids": brief_event_ids,
+            "event_ids": all_event_ids,
+            "suppressed_by_cooldown": suppressed_by_cooldown,
         }
         if record_history:
-            updated = [ed for ed in self.edition_history if ed.get("edition_date") != edition_date]
-            updated.append({"edition_date": edition_date, "event_ids": edition["event_ids"]})
-            self.edition_history = updated
+            self.record_delivered_edition(edition_date, all_event_ids, replace=True)
         return edition
+
+    def record_delivered_edition(
+        self,
+        edition_date: str,
+        event_ids: list[str],
+        *,
+        replace: bool = False,
+    ) -> list[str]:
+        """Idempotently record verified delivered event_ids (unioning by default) sorted by edition_date."""
+        incoming = [str(eid).strip() for eid in event_ids if str(eid).strip()]
+        existing: list[str] = []
+        if not replace:
+            for ed in self.edition_history:
+                if ed.get("edition_date") == edition_date:
+                    existing.extend(str(eid).strip() for eid in (ed.get("event_ids") or []) if str(eid).strip())
+        merged = list(dict.fromkeys(existing + incoming))
+        updated = [ed for ed in self.edition_history if ed.get("edition_date") != edition_date]
+        updated.append({"edition_date": edition_date, "event_ids": merged})
+        updated.sort(key=lambda ed: str(ed.get("edition_date") or ""))
+        self.edition_history = updated
+        return merged

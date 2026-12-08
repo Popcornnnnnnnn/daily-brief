@@ -6,6 +6,7 @@ callable for deterministic offline testing.
 """
 from __future__ import annotations
 
+import contextlib
 import datetime as dt
 import hashlib
 import json
@@ -122,7 +123,7 @@ class ReceiptStore:
         return conn
 
     def _init_db(self) -> None:
-        with self._connect() as conn:
+        with contextlib.closing(self._connect()) as conn, conn:
             conn.execute(
                 """
                 CREATE TABLE IF NOT EXISTS call_receipts (
@@ -159,7 +160,7 @@ class ReceiptStore:
             )
 
     def get(self, receipt_key: str) -> Optional[dict[str, Any]]:
-        with self._connect() as conn:
+        with contextlib.closing(self._connect()) as conn:
             row = conn.execute(
                 "SELECT status, response_json, error, input_tokens, output_tokens, latency_ms, created_at "
                 "FROM call_receipts WHERE receipt_key = ?",
@@ -179,7 +180,7 @@ class ReceiptStore:
 
     def check_budget(self, now: Optional[float] = None) -> None:
         ts = time.time() if now is None else now
-        with self._connect() as conn:
+        with contextlib.closing(self._connect()) as conn:
             c_min = conn.execute("SELECT COUNT(*) FROM call_attempts WHERE created_at >= ?", (ts - 60,)).fetchone()[0]
             c_hr = conn.execute("SELECT COUNT(*) FROM call_attempts WHERE created_at >= ?", (ts - 3600,)).fetchone()[0]
             c_day = conn.execute("SELECT COUNT(*) FROM call_attempts WHERE created_at >= ?", (ts - 86400,)).fetchone()[0]
@@ -208,7 +209,7 @@ class ReceiptStore:
         created_at: Optional[float] = None,
     ) -> None:
         ts = time.time() if created_at is None else created_at
-        with self._connect() as conn:
+        with contextlib.closing(self._connect()) as conn, conn:
             conn.execute(
                 """
                 INSERT OR REPLACE INTO call_receipts
@@ -328,6 +329,8 @@ def score_item_dual(
     now: Optional[float] = None,
 ) -> ScoreResult:
     """Run independent blind dual-pass scoring with receipt caching and tier-threshold gating."""
+    if passes < 1:
+        raise ValueError(f"passes must be >= 1, got {passes}")
     item_id = str(item.get("candidate_id") or item.get("id") or item.get("url") or "unknown")
     prompt_text, p_ver = load_prompt_with_version(prompt_path)
     threshold = effective_threshold(source_tier, source_class)
