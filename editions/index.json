@@ -13,6 +13,7 @@
     ],
     "sections": [
       "Today in 90 seconds",
+      "Video walkthrough",
       "Tech & AI",
       "Open source and developer tools",
       "Action radar",
@@ -31,7 +32,7 @@
       "alt": "Nano Banana 3 native transparent sticker and logo exports with clean alpha edges and sharp typography. Source: Google DeepMind."
     },
     "story_count": 20,
-    "source_count": 34,
+    "source_count": 35,
     "reading_time_min": 15,
     "provenance": {
       "candidates": 8455,
