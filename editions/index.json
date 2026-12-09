@@ -13,6 +13,7 @@
     ],
     "sections": [
       "Today in 90 seconds",
+      "Video walkthrough",
       "Tech & AI",
       "Open source and developer tools",
       "Action radar",
@@ -31,7 +32,7 @@
       "alt": "Google Workspace's unified Gemini Admin Console for managing access, spend limits, and Google Antigravity governance. Source: Google Workspace Blog."
     },
     "story_count": 19,
-    "source_count": 38,
+    "source_count": 39,
     "reading_time_min": 16,
     "provenance": {
       "candidates": 8239,
