@@ -1,5 +1,48 @@
 [
   {
+    "issue_number": 68,
+    "date": "2026-12-10",
+    "title": "Workspace Minis, Neovim 0.13, and Samsung’s $14.5B Cooling Deal",
+    "window": "Asia/Shanghai [previous day 04:00, 2026-12-10 04:00)",
+    "summary": "Google Cloud rolled out the Gemini agent globally across Google Workspace with customizable coworker agents called Minis, while Google Quantum AI signed its first commercial on-premises quantum computer deal with MIT and NIST opened public comment on SI RMF...",
+    "takeaways": [
+      "Google Cloud rolled out the Gemini agent globally across Google Workspace with customizable coworker agents called Minis, while Google Quantum AI signed its first commercial on-premises quantum computer deal with MIT and NIST opened public comment on SI RMF 2.0.",
+      "Samsung Electronics agreed to buy U.S. cooling specialist Modexus Solutions for $14.5 billion in cash to scale AI data center infrastructure, alongside a $1.49 billion startup funding wave led by Exa ($500M at $7B) and Giga Energy ($465M).",
+      "Neovim 0.13 shipped native multicursor editing, Remote-SSH discovery, and vim.async, while Weight Space Labs open-sourced Theta (a 3B model trained directly on neural-network weights), World Labs published the Atlas 14B technical report, and InclusionAI released MIT-licensed Ling-3.2-flash.",
+      "Action radar: Patch CISA’s three-day BOD 26-04 remote code execution triad by Dec 12—led by Microsoft .NET NemesIIS (CVE-2026-142748), Cisco Secure Email Gateway (CVE-2026-131530), and F5 BIG-IP APM (CVE-2026-145717)—audit HCP Terraform after HashiCorp confirmed unauthorized access, and upgrade ZITADEL (CVE-2026-110796)."
+    ],
+    "sections": [
+      "Today in 90 seconds",
+      "Tech & AI",
+      "Open source and developer tools",
+      "Action radar",
+      "Tech & AI finance",
+      "Sources worth opening",
+      "Coverage note"
+    ],
+    "tags": [
+      "Frontier Models",
+      "Security & CVEs",
+      "Agent Systems",
+      "Systems & Infra"
+    ],
+    "lead_image": {
+      "src": "/media/2026-12-10/eb51dd20f0cf.png",
+      "alt": "Google Workspace's unified Gemini Admin Console for managing access, spend limits, and Google Antigravity governance. Source: Google Workspace Blog."
+    },
+    "story_count": 19,
+    "source_count": 38,
+    "reading_time_min": 16,
+    "provenance": {
+      "candidates": 8239,
+      "unreviewed": 5528,
+      "revision": "df57836",
+      "verified": true,
+      "coverage_complete": null,
+      "source_gap_count": 0
+    }
+  },
+  {
     "issue_number": 67,
     "date": "2026-12-09",
     "title": "Nano Banana 3, Muse Ember 1.1, and EU Cloud Gatekeepers",
