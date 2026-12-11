@@ -1,5 +1,47 @@
 [
   {
+    "issue_number": 70,
+    "date": "2026-12-12",
+    "title": "GPT-6.3 Astra, Claude Duet, and the Emergency IIS Patch",
+    "window": "Asia/Shanghai [previous day 04:00, 2026-12-12 04:00)",
+    "summary": "GPT-6.3 Astra reads motion and sound together. OpenAI kept standard API token prices unchanged.",
+    "takeaways": [
+      "GPT-6.3 Astra reads motion and sound together. OpenAI kept standard API token prices unchanged.",
+      "Claude Duet dropped its waitlist in more than 150 countries, with Team access starting December 17 by default.",
+      "Microsoft IIS needs an emergency update for an actively exploited flaw, with internet-facing servers first.",
+      "Karman Industries raised US$320 million to scale manufacturing of cooling equipment for AI data centers."
+    ],
+    "sections": [
+      "Today in 90 seconds",
+      "Tech & AI",
+      "Open source and developer tools",
+      "Action radar",
+      "Tech & AI finance",
+      "Sources worth opening",
+      "Coverage note"
+    ],
+    "tags": [
+      "Frontier Models",
+      "Security & CVEs",
+      "Systems & Infra"
+    ],
+    "lead_image": {
+      "src": "/media/2026-12-12/0be9f232357c.jpg",
+      "alt": "Anthropic’s example shows a morning brief with a scheduling update and a decision awaiting approval."
+    },
+    "story_count": 10,
+    "source_count": 18,
+    "reading_time_min": 4,
+    "provenance": {
+      "candidates": 5071,
+      "unreviewed": 3896,
+      "revision": "00b9a61",
+      "verified": true,
+      "coverage_complete": null,
+      "source_gap_count": 0
+    }
+  },
+  {
     "issue_number": 69,
     "date": "2026-12-11",
     "title": "Gemini Transcribe, Qwen-SVG, and Broadcom’s AI Chip Sales",
