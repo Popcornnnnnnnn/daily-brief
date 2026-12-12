@@ -9,6 +9,7 @@
 - How it works & SpecPack: https://brief.popcornnn.xyz/how-it-works/
 
 ## Recent Editions (Markdown)
+- [2026-12-13 — OpenAI 公开数学手稿，Vite 漏洞已遭利用，得州算力需求调查](https://brief.popcornnn.xyz/editions/2026-12-13.md): - 先查 Vite 开发服务器。美国网络安全与基础设施安全局（CISA）已将这个可远程执行代码的漏洞列入已遭利用清单。优先检查向网络开放的开发环境。
 - [2026-12-12 — GPT-6.3 Astra, Claude Duet, and the Emergency IIS Patch](https://brief.popcornnn.xyz/editions/2026-12-12.md): GPT-6.3 Astra reads motion and sound together. OpenAI kept standard API token prices unchanged.
 - [2026-12-11 — Gemini Transcribe, Qwen-SVG, and Broadcom’s AI Chip Sales](https://brief.popcornnn.xyz/editions/2026-12-11.md): Gemini Transcribe 1 brings word-level timestamps to recordings up to eight hours. A separate live model is tuned for phone audio.
 - [2026-12-10 — Workspace Minis, Neovim 0.13, and Samsung’s $14.5B Cooling Deal](https://brief.popcornnn.xyz/editions/2026-12-10.md): Google Cloud rolled out the Gemini agent globally across Google Workspace with customizable coworker agents called Minis, while Google Quantum AI signed its first commercial on-premises quantum computer deal with MIT and NIST opened public comment on SI RMF...
@@ -22,4 +23,3 @@
 - [2026-12-02 — Amazon Ergo, Antigravity’s Terms, and the AI Infrastructure Buildout](https://brief.popcornnn.xyz/editions/2026-12-02.md): Amazon released Ergo, a downloadable coding model with a low-priced Bedrock tier and a faster, limited preview.
 - [2026-12-01 — Anthropic’s Training Delay, Searchable Video, and AI Data Centers](https://brief.popcornnn.xyz/editions/2026-12-01.md): Anthropic pushed back its next major training run by at least six weeks to improve security and model safeguards.
 - [2026-11-30 — DeepSeek Safety, Postgres Branching, and Dell’s AI Server Backlog](https://brief.popcornnn.xyz/editions/2026-11-30.md): Concordia’s DeepSeek V4 Pro assessment found that deployment safeguards substantially changed the model’s behavior.
-- [2026-11-29 — Local Model Security, Faster Transformer Training and Editable Desktop Apps](https://brief.popcornnn.xyz/editions/2026-11-29.md): Local AI model downloads need provenance. A researcher found five malicious Hugging Face repositories offering GGUF files for local models.

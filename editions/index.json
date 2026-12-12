@@ -1,5 +1,43 @@
 [
   {
+    "issue_number": 71,
+    "date": "2026-12-13",
+    "title": "OpenAI 公开数学手稿，Vite 漏洞已遭利用，得州算力需求调查",
+    "window": "Asia/Shanghai [previous day 04:00, 2026-12-13 04:00)",
+    "summary": "- 先查 Vite 开发服务器。美国网络安全与基础设施安全局（CISA）已将这个可远程执行代码的漏洞列入已遭利用清单。优先检查向网络开放的开发环境。",
+    "takeaways": [
+      "- 先查 Vite 开发服务器。美国网络安全与基础设施安全局（CISA）已将这个可远程执行代码的漏洞列入已遭利用清单。优先检查向网络开放的开发环境。"
+    ],
+    "sections": [
+      "90 秒速览",
+      "科技与人工智能",
+      "开源与开发工具",
+      "行动雷达",
+      "科技与人工智能投融资",
+      "值得打开的原文",
+      "覆盖说明"
+    ],
+    "tags": [
+      "Agent Systems",
+      "Systems & Infra"
+    ],
+    "lead_image": {
+      "src": "/media/2026-12-13/e51be1d4622a.png",
+      "alt": "黄色标出模型自行加入的价格。原问题没有给出这些金额。图源为 Dan Shapiro。"
+    },
+    "story_count": 7,
+    "source_count": 16,
+    "reading_time_min": 1,
+    "provenance": {
+      "candidates": 4137,
+      "unreviewed": 3186,
+      "revision": "fa56c28",
+      "verified": true,
+      "coverage_complete": null,
+      "source_gap_count": 0
+    }
+  },
+  {
     "issue_number": 70,
     "date": "2026-12-12",
     "title": "GPT-6.3 Astra, Claude Duet, and the Emergency IIS Patch",
