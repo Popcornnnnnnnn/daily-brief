@@ -9,6 +9,7 @@
 - How it works & SpecPack: https://brief.popcornnn.xyz/how-it-works/
 
 ## Recent Editions (Markdown)
+- [2026-12-14 — OpenAI 数学证明的独立复核、开发工具配置遭篡改与机器人定位融资](https://brief.popcornnn.xyz/editions/2026-12-14.md): - OpenAI 数学手稿有了独立复核结果。黎曼假设相关的两组检查都通过了。abc 猜想的四组检查中，有一组在比对辅助证明时遇到分歧。
 - [2026-12-13 — OpenAI 公开数学手稿，Vite 漏洞已遭利用，得州算力需求调查](https://brief.popcornnn.xyz/editions/2026-12-13.md): - 先查 Vite 开发服务器。美国网络安全与基础设施安全局（CISA）已将这个可远程执行代码的漏洞列入已遭利用清单。优先检查向网络开放的开发环境。
 - [2026-12-12 — GPT-6.3 Astra, Claude Duet, and the Emergency IIS Patch](https://brief.popcornnn.xyz/editions/2026-12-12.md): GPT-6.3 Astra reads motion and sound together. OpenAI kept standard API token prices unchanged.
 - [2026-12-11 — Gemini Transcribe, Qwen-SVG, and Broadcom’s AI Chip Sales](https://brief.popcornnn.xyz/editions/2026-12-11.md): Gemini Transcribe 1 brings word-level timestamps to recordings up to eight hours. A separate live model is tuned for phone audio.
@@ -22,4 +23,3 @@
 - [2026-12-03 — Gemini Live Audio, Open Web Agents, and AI Infrastructure Spending](https://brief.popcornnn.xyz/editions/2026-12-03.md): Google reports 0.39 seconds to first audio for Gemini 4 Live. Its translation model supports over 70 languages.
 - [2026-12-02 — Amazon Ergo, Antigravity’s Terms, and the AI Infrastructure Buildout](https://brief.popcornnn.xyz/editions/2026-12-02.md): Amazon released Ergo, a downloadable coding model with a low-priced Bedrock tier and a faster, limited preview.
 - [2026-12-01 — Anthropic’s Training Delay, Searchable Video, and AI Data Centers](https://brief.popcornnn.xyz/editions/2026-12-01.md): Anthropic pushed back its next major training run by at least six weeks to improve security and model safeguards.
-- [2026-11-30 — DeepSeek Safety, Postgres Branching, and Dell’s AI Server Backlog](https://brief.popcornnn.xyz/editions/2026-11-30.md): Concordia’s DeepSeek V4 Pro assessment found that deployment safeguards substantially changed the model’s behavior.
