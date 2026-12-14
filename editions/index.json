@@ -1,5 +1,43 @@
 [
   {
+    "issue_number": 73,
+    "date": "2026-12-15",
+    "title": "Skydive 操作 Mac，DeepSeek 缩短工具等待，Seed3D 拆分零件",
+    "window": "Asia/Shanghai [previous day 04:00, 2026-12-15 04:00)",
+    "summary": "- Skydive 能边听边操作 Mac。OpenAI 用同一模型做桌面测试，单项用时从约 11 分钟降至 2 分钟，准确率相近。",
+    "takeaways": [
+      "- Skydive 能边听边操作 Mac。OpenAI 用同一模型做桌面测试，单项用时从约 11 分钟降至 2 分钟，准确率相近。"
+    ],
+    "sections": [
+      "90 秒速览",
+      "科技与人工智能",
+      "开源与开发工具",
+      "行动雷达",
+      "科技与人工智能投融资",
+      "值得打开的原文",
+      "覆盖说明"
+    ],
+    "tags": [
+      "Frontier Models",
+      "Systems & Infra"
+    ],
+    "lead_image": {
+      "src": "/media/2026-12-15/5b5e1d5d267c.webp",
+      "alt": "OpenAI 示意图。上方每次操作前后都要等截图，下方的画面和语音在操作期间持续传入。"
+    },
+    "story_count": 7,
+    "source_count": 10,
+    "reading_time_min": 1,
+    "provenance": {
+      "candidates": 4137,
+      "unreviewed": 0,
+      "revision": "0cf5d2a",
+      "verified": true,
+      "coverage_complete": null,
+      "source_gap_count": 0
+    }
+  },
+  {
     "issue_number": 72,
     "date": "2026-12-14",
     "title": "OpenAI 数学证明的独立复核、开发工具配置遭篡改与机器人定位融资",
