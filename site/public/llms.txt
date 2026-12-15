@@ -9,6 +9,7 @@
 - How it works & SpecPack: https://brief.popcornnn.xyz/how-it-works/
 
 ## Recent Editions (Markdown)
+- [2026-12-16 — Lyria 4 局部改歌，openpilot 统一驾驶模型，比尔猜想通过形式化复核](https://brief.popcornnn.xyz/editions/2026-12-16.md): - 音乐可以只改一轨。 Google 的 Lyria 4 先列出歌曲结构，听完可以单换副歌里的乐器。
 - [2026-12-15 — Skydive 操作 Mac，DeepSeek 缩短工具等待，Seed3D 拆分零件](https://brief.popcornnn.xyz/editions/2026-12-15.md): - Skydive 能边听边操作 Mac。OpenAI 用同一模型做桌面测试，单项用时从约 11 分钟降至 2 分钟，准确率相近。
 - [2026-12-14 — OpenAI 数学证明的独立复核、开发工具配置遭篡改与机器人定位融资](https://brief.popcornnn.xyz/editions/2026-12-14.md): - OpenAI 数学手稿有了独立复核结果。黎曼假设相关的两组检查都通过了。abc 猜想的四组检查中，有一组在比对辅助证明时遇到分歧。
 - [2026-12-13 — OpenAI 公开数学手稿，Vite 漏洞已遭利用，得州算力需求调查](https://brief.popcornnn.xyz/editions/2026-12-13.md): - 先查 Vite 开发服务器。美国网络安全与基础设施安全局（CISA）已将这个可远程执行代码的漏洞列入已遭利用清单。优先检查向网络开放的开发环境。
@@ -22,4 +23,3 @@
 - [2026-12-05 — Qwen4 Open Weights, Onboard Robot Models, and Azure Security](https://brief.popcornnn.xyz/editions/2026-12-05.md): Alibaba opened Qwen4 weights. The first downloadable Qwen4 handles text, images, and video with a one-million-token context.
 - [2026-12-04 — MiniMax M4, Spatial Vision, and Post-Quantum Tailscale](https://brief.popcornnn.xyz/editions/2026-12-04.md): MiniMax published the M4 technical report. Ai2 went further with Molmo 3, releasing weights, training data, and code for its spatial vision models.
 - [2026-12-03 — Gemini Live Audio, Open Web Agents, and AI Infrastructure Spending](https://brief.popcornnn.xyz/editions/2026-12-03.md): Google reports 0.39 seconds to first audio for Gemini 4 Live. Its translation model supports over 70 languages.
-- [2026-12-02 — Amazon Ergo, Antigravity’s Terms, and the AI Infrastructure Buildout](https://brief.popcornnn.xyz/editions/2026-12-02.md): Amazon released Ergo, a downloadable coding model with a low-priced Bedrock tier and a faster, limited preview.

@@ -1,5 +1,43 @@
 [
   {
+    "issue_number": 74,
+    "date": "2026-12-16",
+    "title": "Lyria 4 局部改歌，openpilot 统一驾驶模型，比尔猜想通过形式化复核",
+    "window": "Asia/Shanghai [previous day 04:00, 2026-12-16 04:00)",
+    "summary": "- 音乐可以只改一轨。 Google 的 Lyria 4 先列出歌曲结构，听完可以单换副歌里的乐器。",
+    "takeaways": [
+      "- 音乐可以只改一轨。 Google 的 Lyria 4 先列出歌曲结构，听完可以单换副歌里的乐器。"
+    ],
+    "sections": [
+      "90 秒速览",
+      "科技与人工智能",
+      "开源与开发工具",
+      "行动雷达",
+      "科技与人工智能投融资",
+      "值得打开的原文",
+      "覆盖说明"
+    ],
+    "tags": [
+      "Agent Systems",
+      "Systems & Infra"
+    ],
+    "lead_image": {
+      "src": "/media/2026-12-16/f1ae06a8d1a2.webp",
+      "alt": "Google 的编曲示例。全曲 48 秒，主歌、过渡段和副歌各占 16 秒。"
+    },
+    "story_count": 6,
+    "source_count": 13,
+    "reading_time_min": 1,
+    "provenance": {
+      "candidates": 4137,
+      "unreviewed": 0,
+      "revision": "2ae2f5d",
+      "verified": true,
+      "coverage_complete": null,
+      "source_gap_count": 0
+    }
+  },
+  {
     "issue_number": 73,
     "date": "2026-12-15",
     "title": "Skydive 操作 Mac，DeepSeek 缩短工具等待，Seed3D 拆分零件",
