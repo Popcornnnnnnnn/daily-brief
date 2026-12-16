@@ -1,5 +1,42 @@
 [
   {
+    "issue_number": 75,
+    "date": "2026-12-17",
+    "title": "苹果在中国接入千问，Google 推出安全模型，Redis 更换签名密钥",
+    "window": "Asia/Shanghai [previous day 04:00, 2026-12-17 04:00)",
+    "summary": "- 苹果在中国推出首批 Apple 智能功能。 在 Mac 上选中一段文字，就能从写作工具里直接问千问。",
+    "takeaways": [
+      "- 苹果在中国推出首批 Apple 智能功能。 在 Mac 上选中一段文字，就能从写作工具里直接问千问。"
+    ],
+    "sections": [
+      "90 秒速览",
+      "科技与人工智能",
+      "开源与开发工具",
+      "行动雷达",
+      "科技与人工智能投融资",
+      "值得打开的原文",
+      "覆盖说明"
+    ],
+    "tags": [
+      "Frontier Models"
+    ],
+    "lead_image": {
+      "src": "/media/2026-12-17/409d3956680a.jpg",
+      "alt": "苹果演示了如何在 Mac 写作工具中调用千问，针对选中的故事继续提问。"
+    },
+    "story_count": 6,
+    "source_count": 9,
+    "reading_time_min": 1,
+    "provenance": {
+      "candidates": 4137,
+      "unreviewed": 0,
+      "revision": "d1b5dc7",
+      "verified": true,
+      "coverage_complete": null,
+      "source_gap_count": 0
+    }
+  },
+  {
     "issue_number": 74,
     "date": "2026-12-16",
     "title": "Lyria 4 局部改歌，openpilot 统一驾驶模型，比尔猜想通过形式化复核",
