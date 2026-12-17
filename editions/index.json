@@ -1,5 +1,42 @@
 [
   {
+    "issue_number": 76,
+    "date": "2026-12-18",
+    "title": "Gemini 能边说边听，Mistral 5 开放权重，美光拟投 250 亿美元建封装厂",
+    "window": "Asia/Shanghai [previous day 04:00, 2026-12-18 04:00)",
+    "summary": "- 语音助手什么时候该停？ Google 的新模型能边说边听。它在判断何时接话的测试中领先普通版，看图回答问题却没占上风。",
+    "takeaways": [
+      "- 语音助手什么时候该停？ Google 的新模型能边说边听。它在判断何时接话的测试中领先普通版，看图回答问题却没占上风。"
+    ],
+    "sections": [
+      "90 秒速览",
+      "科技与人工智能",
+      "开源与开发工具",
+      "行动雷达",
+      "科技与人工智能投融资",
+      "值得打开的原文",
+      "覆盖说明"
+    ],
+    "tags": [
+      "Frontier Models"
+    ],
+    "lead_image": {
+      "src": "/media/2026-12-18/ba18cb7ce8d2.png",
+      "alt": "Google 的实时音视频测试。第二组看双方如何轮流说话，第三组看模型能否读懂画面并主动提示。"
+    },
+    "story_count": 7,
+    "source_count": 14,
+    "reading_time_min": 1,
+    "provenance": {
+      "candidates": 4137,
+      "unreviewed": 0,
+      "revision": "a129aa8",
+      "verified": true,
+      "coverage_complete": null,
+      "source_gap_count": 0
+    }
+  },
+  {
     "issue_number": 75,
     "date": "2026-12-17",
     "title": "苹果在中国接入千问，Google 推出安全模型，Redis 更换签名密钥",
