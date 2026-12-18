@@ -9,6 +9,7 @@
 - How it works & SpecPack: https://brief.popcornnn.xyz/how-it-works/
 
 ## Recent Editions (Markdown)
+- [2026-12-19 — ChatGPT 能边看边聊，Google 发布 Gemini Helium，美光披露增长来源](https://brief.popcornnn.xyz/editions/2026-12-19.md): - 手机上遇到看不懂的界面，可以直接共享屏幕问 ChatGPT。 它能边看边说，但会漏掉快速动作。
 - [2026-12-18 — Gemini 能边说边听，Mistral 5 开放权重，美光拟投 250 亿美元建封装厂](https://brief.popcornnn.xyz/editions/2026-12-18.md): - 语音助手什么时候该停？ Google 的新模型能边说边听。它在判断何时接话的测试中领先普通版，看图回答问题却没占上风。
 - [2026-12-17 — 苹果在中国接入千问，Google 推出安全模型，Redis 更换签名密钥](https://brief.popcornnn.xyz/editions/2026-12-17.md): - 苹果在中国推出首批 Apple 智能功能。 在 Mac 上选中一段文字，就能从写作工具里直接问千问。
 - [2026-12-16 — Lyria 4 局部改歌，openpilot 统一驾驶模型，比尔猜想通过形式化复核](https://brief.popcornnn.xyz/editions/2026-12-16.md): - 音乐可以只改一轨。 Google 的 Lyria 4 先列出歌曲结构，听完可以单换副歌里的乐器。
@@ -22,4 +23,3 @@
 - [2026-12-08 — Interoperable Context, Cohere Transcribe 2, and HashiCorp’s CI Breach](https://brief.popcornnn.xyz/editions/2026-12-08.md): OpenAI, Microsoft, NVIDIA, and Notion launched Interoperable Context. The December 7 coalition commits to portable knowledge bases, skills, plugins, and artifacts across AI agents using MCP and AGENTS.md—while keeping chat histories and personal memory priv...
 - [2026-12-07 — AI Math Proofs, Finance Last Exam, and Moore Threads’ 20,000-GPU Cluster](https://brief.popcornnn.xyz/editions/2026-12-07.md): AI labs pushed formal math into open repositories. OpenAI posted six preprints and a Lean formalization targeting the smooth 4D Poincaré conjecture, while Google DeepMind opened Formal Papers across 42 chronological Lean 4 repositories. Separately, Tencent...
 - [2026-12-06 — AI Cryptography Flaws, Chronos-3, and NVIDIA’s Filing Delay](https://brief.popcornnn.xyz/editions/2026-12-06.md): OpenAI and Anthropic confirmed AI-found cryptography flaws. Unreleased models uncovered mathematical weaknesses in some classical internet cryptography. Both labs are pulling their own post-quantum migrations forward to the first half of 2027, while NIST po...
-- [2026-12-05 — Qwen4 Open Weights, Onboard Robot Models, and Azure Security](https://brief.popcornnn.xyz/editions/2026-12-05.md): Alibaba opened Qwen4 weights. The first downloadable Qwen4 handles text, images, and video with a one-million-token context.

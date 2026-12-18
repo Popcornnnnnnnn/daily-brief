@@ -1,5 +1,42 @@
 [
   {
+    "issue_number": 77,
+    "date": "2026-12-19",
+    "title": "ChatGPT 能边看边聊，Google 发布 Gemini Helium，美光披露增长来源",
+    "window": "Asia/Shanghai [previous day 04:00, 2026-12-19 04:00)",
+    "summary": "- 手机上遇到看不懂的界面，可以直接共享屏幕问 ChatGPT。 它能边看边说，但会漏掉快速动作。",
+    "takeaways": [
+      "- 手机上遇到看不懂的界面，可以直接共享屏幕问 ChatGPT。 它能边看边说，但会漏掉快速动作。"
+    ],
+    "sections": [
+      "90 秒速览",
+      "科技与人工智能",
+      "开源与开发工具",
+      "行动雷达",
+      "科技与人工智能投融资",
+      "值得打开的原文",
+      "覆盖说明"
+    ],
+    "tags": [
+      "Frontier Models"
+    ],
+    "lead_image": {
+      "src": "/media/2026-12-19/f490e0da9cee.png",
+      "alt": "在 iPhone 的语音对话里点加号，选共享屏幕，再到系统弹窗确认。图源为 OpenAI。"
+    },
+    "story_count": 8,
+    "source_count": 12,
+    "reading_time_min": 1,
+    "provenance": {
+      "candidates": 4137,
+      "unreviewed": 0,
+      "revision": "91a7a9a",
+      "verified": true,
+      "coverage_complete": null,
+      "source_gap_count": 0
+    }
+  },
+  {
     "issue_number": 76,
     "date": "2026-12-18",
     "title": "Gemini 能边说边听，Mistral 5 开放权重，美光拟投 250 亿美元建封装厂",
